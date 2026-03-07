@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cognee Knowledge Graph - Query Interface</title>
+    <style>
+        :root {
+            --bg-primary: #0a0e27;
+            --bg-secondary: #151b38;
+            --bg-card: rgba(255, 255, 255, 0.05);
+            --bg-card-hover: rgba(255, 255, 255, 0.08);
+            --text-primary: #ffffff;
+            --text-secondary: #a0a0c0;
+            --text-success: #00ff88;
+            --text-warning: #ffaa00;
+            --text-error: #ff4466;
+            --accent-cyan: #00e5ff;
+            --accent-purple: #8c52ff;
+            --accent-pink: #ff00ff;
+            --accent-green: #39ff14;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            --shadow-hover: 0 12px 48px rgba(0, 0, 0, 0.4);
+            --glow-weak: 0 0 10px rgba(0, 229, 255, 0.3);
+            --glow-strong: 0 0 25px rgba(0, 229, 255, 0.5);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 50%, #0a0e27 100%);
+            background-attachment: fixed;
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 20px;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle at 30% 50%, rgba(140, 82, 255, 0.1) 0%, transparent 50%),
+                        radial-gradient(circle at 70% 50%, rgba(0, 229, 255, 0.1) 0%, transparent 50%);
+            animation: gradientShift 15s ease infinite;
+            z-index: -1;
+        }
+
+        @keyframes gradientShift {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(180deg); }
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 24px;
+            animation: fadeInUp 0.6s ease-out;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 30px;
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 24px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(45deg, transparent 30%, rgba(0, 229, 255, 0.05) 50%, transparent 70%);
+            animation: scanLine 3s ease-in-out infinite;
+        }
+
+        @keyframes scanLine {
+            0%, 100% { transform: translateX(-100%); }
+            50% { transform: translateX(100%); }
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 10px;
+            letter-spacing: -1px;
+            text-shadow: 0 0 30px rgba(0, 229, 255, 0.3);
+        }
+
+        .subtitle {
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+            font-weight: 300;
+            letter-spacing: 0.5px;
+        }
+
+        .sidebar {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 24px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            padding: 24px;
+            height: fit-content;
+            position: sticky;
+            top: 20px;
+        }
+
+        .main-content {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 24px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            padding: 24px;
+            min-height: 600px;
+        }
+
+        .search-section {
+            margin-bottom: 24px;
+        }
+
+        .search-container {
+            position: relative;
+            margin-bottom: 16px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 16px 20px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 16px;
+            outline: none;
+            transition: all 0.3s ease;
+            font-family: inherit;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: var(--glow-weak);
+            transform: translateY(-2px);
+        }
+
+        .search-input::placeholder {
+            color: var(--text-secondary);
+        }
+
+        .search-btn {
+            width: 100%;
+            padding: 16px;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .search-btn::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+            transition: left 0.5s ease;
+        }
+
+        .search-btn:hover::before {
+            left: 100%;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--glow-strong);
+        }
+
+        .search-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .search-preview {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+            display: none;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .search-preview.active {
+            display: block;
+        }
+
+        .preview-item {
+            padding: 12px;
+            background: var(--bg-card);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .preview-item:hover {
+            background: var(--bg-card-hover);
+            border-left: 3px solid var(--accent-cyan);
+            transform: translateX(5px);
+        }
+
+        .preview-text {
+            color: var(--text-primary);
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+
+        .preview-type {
+            color: var(--accent-cyan);
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            text-align: center;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at top right, rgba(0, 229, 255, 0.1) 0%, transparent 50%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px) scale(1.02);
+            border-color: var(--accent-purple);
+            box-shadow: var(--glow-strong), var(--shadow-hover);
+        }
+
+        .stat-card:hover::after {
+            opacity: 1;
+        }
+
+        .stat-value {
+            font-size: 2rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+            position: relative;
+            z-index: 1;
+            text-shadow: 0 0 20px rgba(0, 229, 255, 0.2);
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 500;
+            position: relative;
+            z-index: 1;
+        }
+
+        .section-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--accent-cyan);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple));
+            border-radius: 2px;
+        }
+
+        .central-nodes {
+            margin-bottom: 24px;
+        }
+
+        .node-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 12px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .node-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+            box-shadow: var(--glow-weak);
+        }
+
+        .node-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .node-name {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .node-connections {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: white;
+        }
+
+        .node-type {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            margin-bottom: 4px;
+        }
+
+        .node-details {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+
+        .query-history {
+            margin-bottom: 24px;
+        }
+
+        .history-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .history-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+        }
+
+        .history-query {
+            flex: 1;
+            color: var(--text-primary);
+            font-size: 0.9rem;
+            margin-right: 12px;
+        }
+
+        .history-meta {
+            text-align: right;
+        }
+
+        .history-time {
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+        }
+
+        .history-count {
+            background: var(--bg-secondary);
+            padding: 4px 8px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--accent-cyan);
+        }
+
+        .results-section {
+            margin-top: 24px;
+        }
+
+        .result-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 16px;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .result-item::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple));
+        }
+
+        .result-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+            box-shadow: var(--glow-weak);
+        }
+
+        .result-text {
+            color: var(--text-primary);
+            font-size: 1.1rem;
+            line-height: 1.6;
+            margin-bottom: 12px;
+        }
+
+        .result-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+
+        .result-type {
+            background: var(--bg-secondary);
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-weight: 600;
+            color: var(--accent-purple);
+        }
+
+        .result-score {
+            background: var(--bg-secondary);
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-weight: 600;
+            color: var(--accent-green);
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 40px;
+            color: var(--text-secondary);
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            border: 3px solid var(--border-color);
+            border-top: 3px solid var(--accent-cyan);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-secondary);
+        }
+
+        .empty-state-icon {
+            font-size: 3rem;
+            margin-bottom: 16px;
+            opacity: 0.5;
+        }
+
+        .error-message {
+            background: rgba(255, 68, 102, 0.1);
+            border: 1px solid rgba(255, 68, 102, 0.3);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+            color: var(--text-error);
+            display: none;
+        }
+
+        .error-message.active {
+            display: block;
+        }
+
+        .export-btn {
+            width: 100%;
+            padding: 12px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .export-btn:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            box-shadow: var(--glow-weak);
+        }
+
+        @media (max-width: 1024px) {
+            .container {
+                grid-template-columns: 1fr;
+            }
+
+            .sidebar {
+                position: relative;
+                top: 0;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                gap: 16px;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .main-content,
+            .sidebar,
+            .header {
+                padding: 16px;
+                border-radius: 16px;
+            }
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-secondary);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 4px;
+            transition: background 0.3s ease;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-cyan);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="header-content">
+                <h1>Knowledge Graph Query</h1>
+                <p class="subtitle">Explore your connected data with intelligent searches</p>
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div id="stats-documents" class="stat-value">0</div>
+                    <div class="stat-label">Documents</div>
+                </div>
+                <div class="stat-card">
+                    <div id="stats-chunks" class="stat-value">0</div>
+                    <div class="stat-label">Chunks</div>
+                </div>
+                <div class="stat-card">
+                    <div id="stats-entities" class="stat-value">0</div>
+                    <div class="stat-label">Entities</div>
+                </div>
+                <div class="stat-card">
+                    <div id="stats-relationships" class="stat-value">0</div>
+                    <div class="stat-label">Relationships</div>
+                </div>
+            </div>
+
+            <div class="central-nodes">
+                <div class="section-title">Central Nodes</div>
+                <div id="centralNodesContainer">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⚡</div>
+                        <p>No central nodes available. Build the knowledge graph first.</p>
+                    </div>
+                </div>
+            </div>
+
+            <button class="export-btn" onclick="exportGraph()">
+                <span>📊</span>
+                Export Graph Data
+            </button>
+        </div>
+
+        <div class="main-content">
+            <div class="search-section">
+                <div class="search-container">
+                    <input 
+                        type="text" 
+                        id="searchInput" 
+                        class="search-input" 
+                        placeholder="Search the knowledge graph..."
+                        oninput="handleSearch()"
+                    >
+                </div>
+                <button id="searchBtn" class="search-btn" onclick="executeSearch()">
+                    Search
+                </button>
+                
+                <div id="searchPreview" class="search-preview">
+                    <div class="loading active">
+                        <div class="spinner"></div>
+                        <p>Searching...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="errorMessage" class="error-message"></div>
+
+            <div class="query-history">
+                <div class="section-title">Query History</div>
+                <div id="historyContainer">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📜</div>
+                        <p>No queries yet. Start searching to build history.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="results-section">
+                <div class="section-title">Results</div>
+                <div id="resultsContainer">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🔍</div>
+                        <p>Enter a query to see results</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let searchTimeout = null;
+        let currentQuery = '';
+
+        async function loadStats() {
+            try {
+                const response = await fetch('/api/stats');
+                const stats = await response.json();
+                
+                document.getElementById('stats-documents').textContent = stats.documents;
+                document.getElementById('stats-chunks').textContent = stats.chunks;
+                document.getElementById('stats-entities').textContent = stats.entities;
+                document.getElementById('stats-relationships').textContent = stats.relationships;
+            } catch (error) {
+                console.error('Error loading stats:', error);
+            }
+        }
+
+        async function loadCentralNodes() {
+            try {
+                const response = await fetch('/api/central_nodes');
+                const nodes = await response.json();
+                
+                const container = document.getElementById('centralNodesContainer');
+                
+                if (nodes.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">⚡</div>
+                            <p>No central nodes available. Build the knowledge graph first.</p>
+                        </div>
+                    `;
+                } else {
+                    const nodeHTML = nodes.map(node => `
+                        <div class="node-item" onclick="searchCentralNode('${node.name}')">
+                            <div class="node-header">
+                                <div class="node-name">${node.name}</div>
+                                <div class="node-connections">${node.connections} connections</div>
+                            </div>
+                            <div class="node-type">${node.type}</div>
+                            <div class="node-details">${node.details}</div>
+                        </div>
+                    `).join('');
+                    
+                    container.innerHTML = nodeHTML;
+                }
+            } catch (error) {
+                console.error('Error loading central nodes:', error);
+            }
+        }
+
+        async function handleSearch() {
+            const query = document.getElementById('searchInput').value;
+            
+            if (query.trim() === '') {
+                document.getElementById('searchPreview').classList.remove('active');
+                return;
+            }
+
+            if (searchTimeout) {
+                clearTimeout(searchTimeout);
+            }
+
+            searchTimeout = setTimeout(async () => {
+                document.getElementById('searchPreview').classList.add('active');
+                document.getElementById('searchPreview').innerHTML = `
+                    <div class="loading active">
+                        <div class="spinner"></div>
+                        <p>Searching...</p>
+                    </div>
+                `;
+
+                try {
+                    const response = await fetch('/api/query', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ query: query })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.results && data.results.length > 0) {
+                        const previewHTML = data.results.slice(0, 3).map(result => `
+                            <div class="preview-item" onclick="selectPreview('${query}')">
+                                <div class="preview-text">${escapeHtml(result.text)}</div>
+                                <div class="preview-type">${result.type}</div>
+                            </div>
+                        `).join('');
+
+                        document.getElementById('searchPreview').innerHTML = previewHTML;
+                    } else {
+                        document.getElementById('searchPreview').innerHTML = `
+                            <div class="empty-state">
+                                <div class="empty-state-icon">🔍</div>
+                                <p>No matches found for "${escapeHtml(query)}"</p>
+                            </div>
+                        `;
+                    }
+                } catch (error) {
+                    document.getElementById('searchPreview').innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">⚠️</div>
+                            <p>Error searching. Please try again.</p>
+                        </div>
+                    `;
+                }
+            }, 300);
+        }
+
+        function selectPreview(query) {
+            currentQuery = query;
+            executeSearch();
+        }
+
+        async function executeSearch() {
+            const queryInput = document.getElementById('searchInput');
+            const query = queryInput.value.trim();
+            
+            if (!query) {
+                showError('Please enter a search query');
+                return;
+            }
+
+            currentQuery = query;
+            document.getElementById('searchBtn').disabled = true;
+            document.getElementById('searchBtn').textContent = 'Searching...';
+            document.getElementById('resultsContainer').innerHTML = `
+                <div class="loading active">
+                    <div class="spinner"></div>
+                    <p>Searching the knowledge graph...</p>
+                </div>
+            `;
+            document.getElementById('searchPreview').classList.remove('active');
+
+            try {
+                const response = await fetch('/api/query', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ query: query })
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    showError(data.error);
+                    showEmptyResults('Error occurred while searching');
+                } else if (data.results && data.results.length > 0) {
+                    displayResults(data.results);
+                    loadHistory();
+                } else {
+                    showEmptyResults(`No results found for "${escapeHtml(query)}"`);
+                }
+            } catch (error) {
+                showError('Network error. Please check your connection.');
+                showEmptyResults('Error communicating with the server');
+            } finally {
+                document.getElementById('searchBtn').disabled = false;
+                document.getElementById('searchBtn').textContent = 'Search';
+            }
+        }
+
+        function displayResults(results) {
+            const container = document.getElementById('resultsContainer');
+            
+            if (results.length === 0) {
+                showEmptyResults(`No results found for "${escapeHtml(currentQuery)}"`);
+                return;
+            }
+
+            const resultsHTML = results.map(result => `
+                <div class="result-item">
+                    <div class="result-text">${escapeHtml(result.text)}</div>
+                    <div class="result-meta">
+                        <div class="result-type">${result.type}</div>
+                        <div class="result-score">${(result.score * 100).toFixed(0)}% match</div>
+                    </div>
+                </div>
+            `).join('');
+
+            container.innerHTML = resultsHTML;
+        }
+
+        function showEmptyResults(message) {
+            document.getElementById('resultsContainer').innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">🔍</div>
+                    <p>${message}</p>
+                </div>
+            `;
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.classList.add('active');
+            
+            setTimeout(() => {
+                errorDiv.classList.remove('active');
+            }, 5000);
+        }
+
+        async function loadHistory() {
+            try {
+                const response = await fetch('/api/history');
+                const history = await response.json();
+                
+                const container = document.getElementById('historyContainer');
+                
+                if (history.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📜</div>
+                            <p>No queries yet. Start searching to build history.</p>
+                        </div>
+                    `;
+                } else {
+                    const historyHTML = history.slice(-10).reverse().map(item => `
+                        <div class="history-item" onclick="loadHistoryQuery('${escapeHtml(item.query)}')">
+                            <div class="history-query">${escapeHtml(item.query)}</div>
+                            <div class="history-meta">
+                                <div class="history-time">${formatTime(item.timestamp)}</div>
+                                <div class="history-count">${item.result_count} results</div>
+                            </div>
+                        </div>
+                    `).join('');
+                    
+                    container.innerHTML = historyHTML;
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+            }
+        }
+
+        function loadHistoryQuery(query) {
+            document.getElementById('searchInput').value = query;
+            executeSearch();
+        }
+
+        function searchCentralNode(name) {
+            document.getElementById('searchInput').value = name;
+            executeSearch();
+        }
+
+        async function exportGraph() {
+            try {
+                const response = await fetch('/api/export_graph');
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                } else {
+                    alert('Graph data exported successfully. Check graph_data.json file.');
+                }
+            } catch (error) {
+                showError('Error exporting graph data');
+            }
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            const now = new Date();
+            const diff = now - date;
+            
+            if (diff < 60000) {
+                return 'Just now';
+            } else if (diff < 3600000) {
+                return `${Math.floor(diff / 60000)} min ago`;
+            } else if (diff < 86400000) {
+                return `${Math.floor(diff / 3600000)} hours ago`;
+            } else {
+                return date.toLocaleDateString();
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            loadStats();
+            loadCentralNodes();
+            loadHistory();
+        });
+
+        document.getElementById('searchInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                executeSearch();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+--- a/cognee/infrastructure/llm/structured_output_framework/litellm_instructor/llm/generic_llm_api/adapter.py
++++ b/cognee/infrastructure/llm/structured_output_framework/litellm_instructor/llm/generic_llm_api/adapter.py
+@@ -6,6 +6,11 @@ from openai import ContentFilterFinishReasonError
+ from litellm.exceptions import ContentPolicyViolationError
+ from instructor.exceptions import InstructorRetryException
+ 
++# Enable drop_params for OpenAI-compatible local endpoints
++# This allows response_format to be passed through even for unknown model names.
++# Without this, LiteLLM rejects response_format for models not in its registry.
++# Required for local LLMs via llama.cpp, Ollama, vLLM, etc.
++litellm.drop_params = True
++
+ from cognee.infrastructure.llm.exceptions import ContentPolicyFilterError
+ from cognee.infrastructure.llm.structured_output_framework.litellm_instructor.llm.llm_interface import (
+     LLMInterface,

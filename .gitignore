@@ -1,0 +1,31 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local environment secrets
+.env
+
+# Runtime outputs
+logs/
+*.log
+*.out
+
+# Generated state/artifacts
+activity_log.jsonl
+ingest_status.json
+ingest_manifest.json
+cognify_status.json
+cognify_checkpoint.json
+graph_data.json
+query_history.json
+server.log
+server_current.log
+
+# OS/editor leftovers
+*.bak
+*.bak~
+*~
+
+# Local data exports
+data/

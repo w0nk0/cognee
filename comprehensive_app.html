@@ -1,0 +1,2631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cognee Knowledge Graph - Comprehensive App</title>
+    <style>
+        :root {
+            --bg-primary: #0a0e27;
+            --bg-secondary: #151b38;
+            --bg-card: rgba(255, 255, 255, 0.05);
+            --bg-card-hover: rgba(255, 255, 255, 0.08);
+            --text-primary: #ffffff;
+            --text-secondary: #a0a0c0;
+            --text-success: #00ff88;
+            --text-warning: #ffaa00;
+            --text-error: #ff4466;
+            --accent-cyan: #00e5ff;
+            --accent-purple: #8c52ff;
+            --accent-pink: #ff00ff;
+            --accent-green: #39ff14;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            --shadow-hover: 0 12px 48px rgba(0, 0, 0, 0.4);
+            --glow-weak: 0 0 10px rgba(0, 229, 255, 0.3);
+            --glow-strong: 0 0 25px rgba(0, 229, 255, 0.5);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 50%, #0a0e27 100%);
+            background-attachment: fixed;
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 14px;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: radial-gradient(circle at 30% 50%, rgba(140, 82, 255, 0.1) 0%, transparent 50%),
+                        radial-gradient(circle at 70% 50%, rgba(0, 229, 255, 0.1) 0%, transparent 50%);
+            animation: gradientShift 15s ease infinite;
+            z-index: -1;
+        }
+
+        @keyframes gradientShift {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(180deg); }
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 0.8fr 2.2fr 1.4fr;
+            gap: 18px;
+            animation: fadeInUp 0.6s ease-out;
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 22px;
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(45deg, transparent 30%, rgba(0, 229, 255, 0.05) 50%, transparent 70%);
+            animation: scanLine 3s ease-in-out infinite;
+        }
+
+        @keyframes scanLine {
+            0%, 100% { transform: translateX(-100%); }
+            50% { transform: translateX(100%); }
+        }
+
+        .header-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        h1 {
+            font-size: clamp(1.8rem, 3.3vw, 2.45rem);
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 10px;
+            letter-spacing: -1px;
+            text-shadow: 0 0 30px rgba(0, 229, 255, 0.3);
+        }
+
+        .subtitle {
+            font-size: 0.98rem;
+            color: var(--text-secondary);
+            font-weight: 300;
+            letter-spacing: 0.5px;
+        }
+
+        .sidebar {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            padding: 18px;
+            height: fit-content;
+            position: sticky;
+            top: 20px;
+        }
+
+        .main-content {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            padding: 18px;
+            min-height: 540px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .status-panel {
+            background: var(--bg-card);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            padding: 18px;
+            height: fit-content;
+            position: sticky;
+            top: 20px;
+        }
+
+        .ingest-highlight {
+            grid-column: 1 / -1;
+            width: 100%;
+            border-radius: 24px;
+            border: 1px solid rgba(0, 229, 255, 0.35);
+            background: linear-gradient(145deg, rgba(0, 229, 255, 0.08), rgba(140, 82, 255, 0.08));
+            padding: 20px;
+            margin-bottom: 12px;
+            box-shadow: 0 25px 45px rgba(0, 0, 0, 0.35);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .ingest-highlight::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at top right, rgba(255, 255, 255, 0.12), transparent 45%);
+            pointer-events: none;
+            mix-blend-mode: screen;
+        }
+
+        .ingest-highlight > .section-title {
+            color: var(--accent-cyan);
+            margin-bottom: 12px;
+        }
+
+        .ingest-details {
+            background: rgba(10, 14, 39, 0.6);
+            border-radius: 18px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 0;
+            position: relative;
+            overflow: hidden;
+            z-index: 1;
+        }
+
+        .ingest-details summary {
+            list-style: none;
+            cursor: pointer;
+            padding: 16px 20px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            background: linear-gradient(120deg, rgba(0, 229, 255, 0.1), rgba(140, 82, 255, 0.2));
+            color: var(--text-primary);
+        }
+
+        .ingest-details summary::after {
+            content: '▸';
+            float: right;
+            transition: transform 0.3s ease;
+        }
+
+        .ingest-details[open] summary::after {
+            transform: rotate(90deg);
+        }
+
+        .ingest-details .details-body {
+            padding: 16px 20px 20px;
+            background: rgba(10, 14, 39, 0.5);
+        }
+
+        .ingest-body-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 18px;
+            margin-top: 10px;
+        }
+
+        .ingest-body-main {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .ingest-body-env {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            padding: 12px;
+            max-height: 100%;
+        }
+
+        .ingest-body-env .section-title {
+            margin-bottom: 10px;
+        }
+
+        .ingest-body-env .config-table {
+            margin: 0;
+        }
+
+        .search-section {
+            margin-bottom: 12px;
+            display: grid;
+            gap: 10px;
+        }
+
+        .search-container {
+            position: relative;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 10px 12px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 15px;
+            outline: none;
+            transition: all 0.3s ease;
+            font-family: inherit;
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-cyan);
+            box-shadow: var(--glow-weak);
+            transform: translateY(-2px);
+        }
+
+        .search-input::placeholder {
+            color: var(--text-secondary);
+        }
+
+        .search-btn {
+            width: 100%;
+            padding: 10px;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .search-btn::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+            transition: left 0.5s ease;
+        }
+
+        .search-btn:hover::before {
+            left: 100%;
+        }
+
+        .search-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--glow-strong);
+        }
+
+        .search-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .search-preview {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+            display: none;
+            max-height: 240px;
+            overflow-y: auto;
+        }
+
+        .search-preview.active {
+            display: block;
+        }
+
+        .preview-item {
+            padding: 12px;
+            background: var(--bg-card);
+            border-radius: 8px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .preview-item:hover {
+            background: var(--bg-card-hover);
+            border-left: 3px solid var(--accent-cyan);
+            transform: translateX(5px);
+        }
+
+        .preview-text {
+            color: var(--text-primary);
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+
+        .preview-type {
+            color: var(--accent-cyan);
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 14px 10px;
+            text-align: center;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stat-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at top right, rgba(0, 229, 255, 0.1) 0%, transparent 50%);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px) scale(1.02);
+            border-color: var(--accent-purple);
+            box-shadow: var(--glow-strong), var(--shadow-hover);
+        }
+
+        .stat-card:hover::after {
+            opacity: 1;
+        }
+
+        .stat-value {
+            font-size: 1.55rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+            position: relative;
+            z-index: 1;
+            text-shadow: 0 0 20px rgba(0, 229, 255, 0.2);
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 500;
+            position: relative;
+            z-index: 1;
+        }
+
+        .section-title {
+            font-size: 1.08rem;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--accent-cyan);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 18px;
+            background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple));
+            border-radius: 2px;
+        }
+
+        .control-section {
+            margin-bottom: 16px;
+
+        }
+
+        .control-buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .control-btn {
+            width: auto;
+            flex: 1 1 calc(50% - 4px);
+            min-width: 150px;
+            padding: 10px 12px;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            border: none;
+            border-radius: 12px;
+            color: white;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            margin-bottom: 0;
+            position: relative;
+            overflow: hidden;
+            line-height: 1.25;
+        }
+
+        .control-btn::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+            transition: left 0.5s ease;
+        }
+
+        .control-btn:hover::before {
+            left: 100%;
+        }
+
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--glow-strong);
+        }
+
+        .control-btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+        }
+
+        .restart-btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .restart-btn:hover {
+            background: linear-gradient(135deg, #5568d3 0%, #6538c4 100%);
+        }
+
+        .activity-ticker {
+            background: linear-gradient(135deg, rgba(0, 229, 255, 0.08), rgba(140, 82, 255, 0.08));
+            backdrop-filter: blur(20px);
+            border-radius: 16px;
+            border: 1px solid rgba(0, 229, 255, 0.25);
+            box-shadow: var(--shadow), 0 0 20px rgba(0, 229, 255, 0.1);
+            padding: 14px 18px;
+            margin-bottom: 12px;
+            position: relative;
+            overflow: hidden;
+            width: 100%;
+        }
+
+        .activity-ticker::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple), var(--accent-cyan));
+            background-size: 200% 100%;
+            animation: shimmer 3s linear infinite;
+        }
+
+        .ticker-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--accent-cyan);
+        }
+
+        .ticker-title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .ticker-pulse {
+            width: 8px;
+            height: 8px;
+            background: var(--accent-green);
+            border-radius: 50%;
+            animation: pulse 1.5s infinite;
+        }
+
+        .ticker-container {
+            max-height: 180px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .ticker-event {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 8px 12px;
+            background: rgba(10, 14, 39, 0.5);
+            border-radius: 8px;
+            border-left: 3px solid var(--accent-cyan);
+            font-size: 0.85rem;
+            animation: slideIn 0.3s ease-out;
+            transition: all 0.2s ease;
+        }
+
+        .ticker-event:hover {
+            background: rgba(10, 14, 39, 0.7);
+            transform: translateX(3px);
+        }
+
+        .ticker-event.success {
+            border-left-color: var(--text-success);
+        }
+
+        .ticker-event.error {
+            border-left-color: var(--text-error);
+            background: rgba(255, 68, 102, 0.1);
+        }
+
+        .ticker-event.info {
+            border-left-color: var(--accent-cyan);
+        }
+
+        .ticker-event.stage {
+            border-left-color: var(--accent-purple);
+        }
+
+        .ticker-timestamp {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            min-width: 60px;
+        }
+
+        .ticker-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .ticker-message {
+            color: var(--text-primary);
+            line-height: 1.35;
+        }
+
+        .ticker-file {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            font-family: monospace;
+            word-break: break-all;
+        }
+
+        .ticker-type-badge {
+            font-size: 0.7rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        .ticker-type-badge.ingest { background: rgba(0, 229, 255, 0.2); color: var(--accent-cyan); }
+        .ticker-type-badge.cognify { background: rgba(140, 82, 255, 0.2); color: var(--accent-purple); }
+        .ticker-type-badge.error { background: rgba(255, 68, 102, 0.2); color: var(--text-error); }
+        .ticker-type-badge.complete { background: rgba(0, 255, 136, 0.2); color: var(--text-success); }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .stop-btn {
+            background: linear-gradient(135deg, var(--text-error), #ff7799);
+        }
+
+        .status-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 8px;
+            transition: all 0.3s ease;
+        }
+
+        .status-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+        }
+
+        .ingest-details {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+
+        .ingest-details summary {
+            list-style: none;
+            cursor: pointer;
+            padding: 10px 12px;
+            color: var(--text-primary);
+            font-weight: 600;
+            font-size: 0.92rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .ingest-details summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .ingest-details summary::after {
+            content: '▸';
+            color: var(--accent-cyan);
+            transition: transform 0.2s ease;
+        }
+
+        .ingest-details[open] summary::after {
+            transform: rotate(90deg);
+        }
+
+        .details-body {
+            border-top: 1px solid var(--border-color);
+            padding: 10px;
+            background: rgba(10, 14, 39, 0.35);
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .details-row {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+
+        .details-row strong {
+            color: var(--text-primary);
+        }
+
+        .highlight-file {
+            border: 1px solid rgba(0, 229, 255, 0.35);
+            background: rgba(0, 229, 255, 0.08);
+            border-radius: 8px;
+            padding: 6px;
+            margin-bottom: 6px;
+            font-size: 0.78rem;
+            line-height: 1.35;
+            word-break: break-word;
+        }
+
+        .highlight-file .label {
+            color: var(--accent-cyan);
+            font-size: 0.68rem;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            margin-bottom: 2px;
+        }
+
+        .ingest-progress-wrapper {
+            margin: 12px 0;
+        }
+
+        .ingest-progress-track {
+            width: 100%;
+            height: 10px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+            position: relative;
+        }
+
+        .ingest-progress-fill {
+            position: absolute;
+            inset: 0;
+            width: 0;
+            background: linear-gradient(90deg, rgba(0, 229, 255, 0.9), rgba(140, 82, 255, 0.9));
+            border-radius: 999px;
+            transition: width 0.35s ease-in-out;
+            box-shadow: 0 0 20px rgba(0, 229, 255, 0.35);
+        }
+
+        .ingest-progress-label {
+            margin-top: 6px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            display: block;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .highlight-file.highlight-changed {
+            border-color: rgba(0, 229, 255, 0.5);
+            background: rgba(0, 229, 255, 0.08);
+            box-shadow: 0 6px 15px rgba(0, 229, 255, 0.12);
+        }
+
+        .highlight-file.highlight-ingested {
+            border-color: rgba(57, 255, 20, 0.55);
+            background: rgba(57, 255, 20, 0.06);
+            box-shadow: 0 6px 15px rgba(57, 255, 20, 0.12);
+        }
+
+        .highlight-file.highlight-cognify {
+            border-color: rgba(140, 82, 255, 0.5);
+            background: rgba(140, 82, 255, 0.06);
+            box-shadow: 0 6px 15px rgba(140, 82, 255, 0.12);
+        }
+
+        .config-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.74rem;
+        }
+
+        .config-table td {
+            border-top: 1px solid var(--border-color);
+            padding: 4px 3px;
+            vertical-align: top;
+        }
+
+        .config-key {
+            color: var(--text-secondary);
+            width: 42%;
+        }
+
+        .config-value {
+            color: var(--text-primary);
+            word-break: break-word;
+        }
+
+        .status-label {
+            color: var(--text-secondary);
+            font-size: 0.82rem;
+            margin-bottom: 4px;
+        }
+
+        .status-value {
+            color: var(--text-primary);
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        .status-running {
+            color: var(--accent-cyan);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        .status-completed {
+            color: var(--text-success);
+        }
+
+        .status-error {
+            color: var(--text-error);
+        }
+
+        .progress-bar {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            height: 8px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple));
+            border-radius: 12px;
+            transition: width 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .progress-fill::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+            animation: shimmer 2s infinite;
+        }
+
+        @keyframes shimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+
+        .central-nodes {
+            margin-bottom: 18px;
+        }
+
+        .node-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 8px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .node-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+            box-shadow: var(--glow-weak);
+        }
+
+        .node-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .node-name {
+            font-size: 0.98rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .node-connections {
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: white;
+        }
+
+        .node-type {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            margin-bottom: 4px;
+        }
+
+        .node-details {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            line-height: 1.5;
+        }
+
+        .query-history {
+            margin-bottom: 10px;
+        }
+
+        #historyContainer {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .history-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .history-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+        }
+
+        .history-query {
+            flex: 1;
+            color: var(--text-primary);
+            font-size: 0.87rem;
+            margin-right: 10px;
+        }
+
+        .history-meta {
+            text-align: right;
+            font-size: 0.78rem;
+        }
+
+        .history-time {
+            color: var(--text-secondary);
+            font-size: 0.76rem;
+            margin-bottom: 2px;
+        }
+
+        .history-count {
+            background: var(--bg-secondary);
+            padding: 4px 8px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--accent-cyan);
+        }
+
+        .results-section {
+            margin-top: 12px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        #resultsContainer {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .result-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 10px;
+            margin-bottom: 8px;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .result-item::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 4px;
+            height: 100%;
+            background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple));
+        }
+
+        .result-item:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            transform: translateX(5px);
+            box-shadow: var(--glow-weak);
+        }
+
+        .result-text {
+            color: var(--text-primary);
+            font-size: 0.95rem;
+            line-height: 1.4;
+            margin-bottom: 6px;
+        }
+
+        .result-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .result-type {
+            background: var(--bg-secondary);
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-weight: 600;
+            color: var(--accent-purple);
+        }
+
+        .result-score {
+            background: var(--bg-secondary);
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-weight: 600;
+            color: var(--accent-green);
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 28px 16px;
+            color: var(--text-secondary);
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            border: 3px solid var(--border-color);
+            border-top: 3px solid var(--accent-cyan);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 36px 16px;
+            color: var(--text-secondary);
+        }
+
+        .empty-state-icon {
+            font-size: 2.2rem;
+            margin-bottom: 10px;
+            opacity: 0.5;
+        }
+
+        .error-message {
+            background: rgba(255, 68, 102, 0.1);
+            border: 1px solid rgba(255, 68, 102, 0.3);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 12px;
+            color: var(--text-error);
+            display: none;
+        }
+
+        .error-message.active {
+            display: block;
+        }
+
+        .export-btn {
+            width: 100%;
+            padding: 10px;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            color: var(--text-primary);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .export-btn:hover {
+            background: var(--bg-card-hover);
+            border-color: var(--accent-cyan);
+            box-shadow: var(--glow-weak);
+        }
+
+        .control-buttons .export-btn {
+            flex: 1 1 100%;
+            margin-top: 2px;
+        }
+
+        /* Minimalist brutalist design pass (overrides) */
+        :root {
+            --bg-primary: #efefe9;
+            --bg-secondary: #ffffff;
+            --bg-card: #f7f7f2;
+            --bg-card-hover: #ecece6;
+            --text-primary: #111111;
+            --text-secondary: #4e4e4e;
+            --text-success: #0d8f3f;
+            --text-warning: #b26a00;
+            --text-error: #b00020;
+            --accent-cyan: #0f62fe;
+            --accent-purple: #111111;
+            --accent-pink: #111111;
+            --accent-green: #0d8f3f;
+            --border-color: #111111;
+            --shadow: none;
+            --shadow-hover: none;
+            --glow-weak: none;
+            --glow-strong: none;
+        }
+
+        body {
+            font-family: "Space Grotesk", "IBM Plex Sans", "Segoe UI", sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+        }
+
+        body::before {
+            display: none;
+        }
+
+        .container {
+            max-width: 1680px;
+            gap: 12px;
+        }
+
+        .header,
+        .sidebar,
+        .main-content,
+        .status-panel,
+        .activity-ticker,
+        .ingest-highlight,
+        .ingest-details,
+        .result-item,
+        .history-item,
+        .node-item,
+        .status-item,
+        .stat-card,
+        .ingest-body-env,
+        .search-preview,
+        .error-message {
+            background: var(--bg-card);
+            border: 2px solid var(--border-color);
+            border-radius: 2px;
+            box-shadow: none;
+            backdrop-filter: none;
+        }
+
+        .header,
+        .main-content,
+        .sidebar,
+        .status-panel {
+            padding: 14px;
+        }
+
+        .header::before,
+        .activity-ticker::before,
+        .stat-card::after,
+        .search-btn::before,
+        .control-btn::before {
+            display: none;
+        }
+
+        h1 {
+            background: none;
+            -webkit-background-clip: initial;
+            -webkit-text-fill-color: var(--text-primary);
+            background-clip: initial;
+            text-shadow: none;
+            font-weight: 800;
+            letter-spacing: -0.3px;
+        }
+
+        .subtitle,
+        .status-label,
+        .history-time,
+        .node-details,
+        .ticker-file,
+        .ticker-timestamp,
+        .result-meta {
+            color: var(--text-secondary);
+        }
+
+        .section-title {
+            color: var(--text-primary);
+            text-transform: uppercase;
+            font-weight: 800;
+            letter-spacing: 0.7px;
+            font-size: 0.9rem;
+        }
+
+        .section-title::before {
+            background: var(--text-primary);
+            width: 8px;
+            height: 8px;
+            border-radius: 0;
+        }
+
+        .search-input,
+        .search-btn,
+        .control-btn,
+        .export-btn,
+        .result-type,
+        .result-score,
+        .node-connections,
+        .history-count,
+        .ticker-type-badge,
+        .progress-bar,
+        .progress-fill {
+            border-radius: 0;
+        }
+
+        .search-input {
+            background: #ffffff;
+            border: 2px solid var(--border-color);
+            color: var(--text-primary);
+            font-size: 14px;
+        }
+
+        .search-input:focus {
+            transform: none;
+            box-shadow: none;
+            border-color: var(--accent-cyan);
+            outline: 2px solid var(--accent-cyan);
+            outline-offset: 1px;
+        }
+
+        .search-btn,
+        .control-btn,
+        .export-btn {
+            background: #111111;
+            color: #ffffff;
+            border: 2px solid #111111;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+
+        .search-btn:hover,
+        .control-btn:hover,
+        .export-btn:hover,
+        .result-item:hover,
+        .history-item:hover,
+        .node-item:hover,
+        .status-item:hover,
+        .preview-item:hover,
+        .ticker-event:hover {
+            transform: none;
+            box-shadow: none;
+            background: var(--bg-card-hover);
+        }
+
+        .stop-btn {
+            background: #b00020;
+            border-color: #b00020;
+            color: #ffffff;
+        }
+
+        .restart-btn {
+            background: #0f62fe;
+            border-color: #0f62fe;
+            color: #ffffff;
+        }
+
+        .status-value,
+        .node-name,
+        .result-text,
+        .history-query,
+        .ticker-message,
+        .config-value,
+        .details-row strong {
+            color: var(--text-primary);
+        }
+
+        .status-running {
+            color: var(--accent-cyan);
+            animation: none;
+        }
+
+        .status-completed {
+            color: var(--text-success);
+        }
+
+        .status-error {
+            color: var(--text-error);
+        }
+
+        .progress-bar,
+        .ingest-progress-track {
+            background: #ffffff;
+            border: 2px solid var(--border-color);
+            height: 10px;
+        }
+
+        .progress-fill,
+        .ingest-progress-fill {
+            background: #111111;
+            box-shadow: none;
+        }
+
+        .ingest-progress-label {
+            color: var(--text-primary);
+            letter-spacing: 0.5px;
+        }
+
+        #detail-eta-label {
+            margin-top: 2px;
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+        }
+
+        .highlight-file {
+            border-radius: 0;
+            border-width: 2px;
+            padding: 8px;
+        }
+
+        .highlight-file .label {
+            color: var(--text-primary);
+            font-weight: 700;
+        }
+
+        .highlight-file.highlight-changed {
+            border-color: #0f62fe;
+            background: #e8f0ff;
+        }
+
+        .highlight-file.highlight-ingested {
+            border-color: #0d8f3f;
+            background: #e7f7ee;
+        }
+
+        .highlight-file.highlight-cognify {
+            border-color: #222222;
+            background: #ececec;
+        }
+
+        .ingest-highlight,
+        .activity-ticker {
+            margin-bottom: 10px;
+        }
+
+        .ingest-details summary {
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            font-size: 0.92rem;
+            background: #efefef;
+            color: var(--text-primary);
+            border-bottom: 2px solid var(--border-color);
+        }
+
+        .details-body,
+        .ingest-details .details-body {
+            background: #fafaf7;
+            border-top: none;
+            padding: 10px 12px 12px;
+            max-height: none;
+            overflow: visible;
+        }
+
+        .details-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 4px 10px;
+            margin-bottom: 6px;
+        }
+
+        .details-row {
+            font-size: 0.76rem;
+            line-height: 1.3;
+        }
+
+        .ingest-body-main {
+            gap: 6px;
+        }
+
+        .ingest-progress-wrapper {
+            margin: 6px 0 4px;
+        }
+
+        .highlight-file {
+            padding: 6px;
+            margin-bottom: 4px;
+        }
+
+        #detail-last-changed-file,
+        #detail-last-ingested-file,
+        #detail-last-processed-file,
+        #detail-current-file {
+            display: block;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100%;
+        }
+
+        .config-table td {
+            border-top: 1px solid #c9c9c9;
+            padding: 6px 4px;
+        }
+
+        .config-key {
+            color: var(--text-secondary);
+            font-weight: 700;
+        }
+
+        .result-item::before,
+        .ticker-event {
+            border-left-color: var(--border-color);
+        }
+
+        .ticker-event {
+            background: #f7f7f2;
+            border: 2px solid var(--border-color);
+            color: var(--text-primary);
+        }
+
+        .ticker-event.error {
+            background: #fdecef;
+            border-color: #b00020;
+        }
+
+        .ticker-event.success {
+            background: #e7f7ee;
+            border-color: #0d8f3f;
+        }
+
+        .ticker-event.stage {
+            background: #ececec;
+            border-color: #222222;
+        }
+
+        .ticker-container {
+            max-height: 280px;
+        }
+
+        @media (max-width: 1200px) {
+            body {
+                padding: 12px;
+            }
+
+            .container {
+                grid-template-columns: 1fr 1.5fr;
+                gap: 14px;
+            }
+
+            .status-panel {
+                grid-column: 1 / -1;
+                position: relative;
+                top: 0;
+            }
+
+            .sidebar,
+            .main-content,
+            .status-panel {
+                position: relative;
+                top: 0;
+            }
+        }
+
+        @media (max-width: 1024px) {
+            .container {
+                grid-template-columns: 1fr;
+                gap: 12px;
+            }
+
+            .header,
+            .main-content,
+            .sidebar,
+            .status-panel {
+                border-radius: 16px;
+                padding: 14px;
+            }
+
+            .ingest-body-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            body {
+                padding: 10px;
+            }
+
+            .container {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+
+            h1 {
+                font-size: 1.6rem;
+            }
+
+            .stats-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .main-content,
+            .sidebar,
+            .status-panel,
+            .header {
+                padding: 12px;
+                border-radius: 16px;
+            }
+
+            .control-btn {
+                flex-basis: calc(50% - 4px);
+                min-width: 0;
+            }
+
+            .details-body {
+                max-height: 260px;
+            }
+
+            .details-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 520px) {
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .control-btn {
+                flex-basis: 100%;
+            }
+
+            .ingest-details summary {
+                font-size: 0.86rem;
+            }
+
+            .details-row {
+                font-size: 0.78rem;
+            }
+
+            .details-body {
+                max-height: 220px;
+            }
+        }
+
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-secondary);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-color);
+            border-radius: 4px;
+            transition: background 0.3s ease;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-cyan);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="header-content">
+                <h1>Knowledge Graph Application</h1>
+                <p class="subtitle">Ingestion, Cognify, and Search in one beautiful interface</p>
+            </div>
+        </div>
+
+        <div class="ingest-highlight">
+            <div class="section-title">Ingestion Details</div>
+            <details class="ingest-details" id="ingestion-details-panel" open>
+                <summary>Ingestion Snapshot</summary>
+                <div class="details-body">
+                    <div class="ingest-body-grid">
+                        <div class="ingest-body-main">
+                            <div class="details-grid">
+                                <div class="details-row"><strong>Stage:</strong> <span id="detail-stage">idle</span></div>
+                                <div class="details-row"><strong>Mode:</strong> <span id="detail-mode">full</span></div>
+                                <div class="details-row"><strong>Counts:</strong> <span id="detail-counts">0 / 0 processed (0 failed)</span></div>
+                                <div class="details-row"><strong>Current File:</strong> <span id="detail-current-file">N/A</span></div>
+                            </div>
+
+                            <div class="ingest-progress-wrapper">
+                                <div class="ingest-progress-track">
+                                    <div id="detail-progress-fill" class="ingest-progress-fill"></div>
+                                </div>
+                                <span id="detail-progress-label" class="ingest-progress-label">0% complete</span>
+                                <span id="detail-eta-label" class="ingest-progress-label">ETA --:--</span>
+                            </div>
+
+                            <div class="highlight-file highlight-changed">
+                                <div class="label">Last Changed File</div>
+                                <div id="detail-last-changed-file">No changed file yet</div>
+                            </div>
+
+                            <div class="highlight-file highlight-ingested">
+                                <div class="label">Last Ingested File</div>
+                                <div id="detail-last-ingested-file">No file ingested yet</div>
+                            </div>
+
+                            <div class="highlight-file highlight-cognify">
+                                <div class="label">Last Cognify Processed File</div>
+                                <div id="detail-last-processed-file">Last processed file unavailable (cognify has not started)</div>
+                            </div>
+                        </div>
+
+                        <div class="ingest-body-env">
+                            <div class="section-title">Environment</div>
+                            <table class="config-table" id="detail-config-table">
+                                <tbody>
+                                    <tr><td class="config-key">OBSIDIAN_VAULT_PATH</td><td class="config-value">-</td></tr>
+                                    <tr><td class="config-key">COGNEE_DATASET</td><td class="config-value">-</td></tr>
+                                    <tr><td class="config-key">LLM_ENDPOINT</td><td class="config-value">-</td></tr>
+                                    <tr><td class="config-key">EMBEDDING_ENDPOINT</td><td class="config-value">-</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </details>
+        </div>
+
+        <div class="status-panel">
+            <div class="section-title">System Status</div>
+            
+            <div class="control-section">
+                <div class="status-item">
+                    <div class="status-label">Ingestion</div>
+                    <div id="ingest-status" class="status-value">Idle</div>
+                    <div class="progress-bar">
+                        <div id="ingest-progress" class="progress-fill" style="width: 0%"></div>
+                    </div>
+                </div>
+                
+                <div class="status-item">
+                    <div class="status-label">Cognify</div>
+                    <div id="cognify-status" class="status-value">Idle</div>
+                    <div class="progress-bar">
+                        <div id="cognify-progress" class="progress-fill" style="width: 0%"></div>
+                    </div>
+                </div>
+                
+                <div class="control-buttons">
+                    <button id="ingest-btn" class="control-btn" onclick="startIngest()">
+                        📥 Resume Ingestion
+                    </button>
+
+                    <button id="sync-changed-btn" class="control-btn" onclick="syncChangedFiles()">
+                        🔁 Sync Changed Files
+                    </button>
+                    
+                    <button id="stop-ingest-btn" class="control-btn stop-btn" onclick="stopIngest()" disabled>
+                        ⏹ Stop Ingestion
+                    </button>
+                    
+                    <button id="cognify-btn" class="control-btn" onclick="startCognify()">
+                        🧠 Build Knowledge Graph
+                    </button>
+                    
+                    <button id="stop-cognify-btn" class="control-btn stop-btn" onclick="stopCognify()" disabled>
+                        ⏹ Stop Cognify
+                    </button>
+                    
+                    <button id="restart-cognify-btn" class="control-btn restart-btn" onclick="restartCognify()">
+                        🔄 Restart Cognify (Reset All)
+                    </button>
+
+                    <button id="stop-system-btn" class="control-btn stop-btn" onclick="stopSystem()">
+                        🛑 Stop System
+                    </button>
+                    
+                    <button class="export-btn" onclick="exportGraph()">
+                        <span>📊</span>
+                        Export Graph Data
+                    </button>
+                </div>
+
+            </div>
+        </div>
+
+        <div class="sidebar">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div id="stats-documents" class="stat-value">0</div>
+                    <div class="stat-label">Documents</div>
+                </div>
+                <div class="stat-card">
+                    <div id="stats-chunks" class="stat-value">0</div>
+                    <div class="stat-label">Chunks</div>
+                </div>
+                <div class="stat-card">
+                    <div id="stats-entities" class="stat-value">0</div>
+                    <div class="stat-label">Entities</div>
+                </div>
+                <div class="stat-card">
+                    <div id="stats-relationships" class="stat-value">0</div>
+                    <div class="stat-label">Relationships</div>
+                </div>
+            </div>
+
+            <div class="activity-ticker" id="activity-ticker">
+                <div class="ticker-header">
+                    <div class="ticker-title">
+                        <div class="ticker-pulse"></div>
+                        <span>Activity Ticker</span>
+                    </div>
+                    <span class="ticker-type-badge ingest">Live</span>
+                </div>
+                <div class="ticker-container" id="ticker-container">
+                    <div class="ticker-event info">
+                        <span class="ticker-timestamp">--:--</span>
+                        <div class="ticker-content">
+                            <span class="ticker-message">Waiting for activity...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="main-content">
+            <div class="search-section">
+                <div class="search-container">
+                    <input 
+                        type="text" 
+                        id="searchInput" 
+                        class="search-input" 
+                        placeholder="Search the knowledge graph..."
+                        oninput="handleSearch()"
+                    >
+                </div>
+                <button id="searchBtn" class="search-btn" onclick="executeSearch()">
+                    Search
+                </button>
+                
+                <div id="searchPreview" class="search-preview">
+                    <div class="loading active">
+                        <div class="spinner"></div>
+                        <p>Searching...</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="errorMessage" class="error-message"></div>
+
+            <div class="results-section">
+                <div class="section-title">Results</div>
+                <div id="resultsContainer">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🔍</div>
+                        <p>Enter a query to see results</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="query-history">
+                <div class="section-title">Query History</div>
+                <div id="historyContainer">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📜</div>
+                        <p>No queries yet. Start searching to build history.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="central-nodes">
+                <div class="section-title">Central Nodes</div>
+                <div id="centralNodesContainer">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">⚡</div>
+                        <p>No central nodes available. Build the knowledge graph first.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let searchTimeout = null;
+        let currentQuery = '';
+        let statusUpdateInterval = null;
+        let activityLogInterval = null;
+        let lastActivityTimestamp = null;
+        let lastIngestSample = null;
+        let ingestRateEwma = null;
+        const ETA_SMOOTHING_ALPHA = 0.25;
+
+        function formatEta(seconds) {
+            if (!Number.isFinite(seconds) || seconds <= 0) {
+                return '--:--';
+            }
+
+            const totalSeconds = Math.ceil(seconds);
+            const hrs = Math.floor(totalSeconds / 3600);
+            const mins = Math.floor((totalSeconds % 3600) / 60);
+            const secs = totalSeconds % 60;
+
+            if (hrs > 0) {
+                return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            }
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function formatWallTimeFromNow(seconds) {
+            if (!Number.isFinite(seconds) || seconds <= 0) {
+                return '--:-- --';
+            }
+            const etaDate = new Date(Date.now() + (seconds * 1000));
+            return etaDate.toLocaleTimeString('en-US', {
+                hour: 'numeric',
+                minute: '2-digit',
+                hour12: true,
+            });
+        }
+
+        function startStatusUpdate() {
+            statusUpdateInterval = setInterval(() => {
+                loadIngestStatus();
+                loadCognifyStatus();
+                loadIngestionDetails();
+                loadStats();
+                loadCentralNodes();
+            }, 2000);
+        }
+
+        function startActivityTicker() {
+            loadActivityLog();
+            activityLogInterval = setInterval(() => {
+                loadActivityLog();
+            }, 1000);
+        }
+
+        function stopActivityTicker() {
+            if (activityLogInterval) {
+                clearInterval(activityLogInterval);
+                activityLogInterval = null;
+            }
+        }
+
+        async function loadActivityLog() {
+            try {
+                const response = await fetch('/api/activity_log');
+                const data = await response.json();
+                const events = data.events || [];
+
+                if (events.length === 0) {
+                    return;
+                }
+
+                // Check if we have new events
+                const latestEvent = events[0];
+                if (lastActivityTimestamp === latestEvent.timestamp) {
+                    return;
+                }
+                lastActivityTimestamp = latestEvent.timestamp;
+
+                const container = document.getElementById('ticker-container');
+                const eventsHTML = events.slice(0, 20).map(event => formatActivityEvent(event)).join('');
+                container.innerHTML = eventsHTML;
+
+                // Auto-scroll to top (newest events)
+                container.scrollTop = 0;
+            } catch (error) {
+                console.error('Error loading activity log:', error);
+            }
+        }
+
+        function formatActivityEvent(event) {
+            const timestamp = event.timestamp ? formatTimeShort(event.timestamp) : '--:--';
+            const type = event.type || 'info';
+            const message = escapeHtml(event.message || '');
+            const file = event.file ? escapeHtml(event.file) : null;
+
+            // Determine event class and badge
+            let eventClass = 'info';
+            let badgeClass = 'ingest';
+            let badgeText = 'INFO';
+
+            if (type.includes('error')) {
+                eventClass = 'error';
+                badgeClass = 'error';
+                badgeText = 'ERROR';
+            } else if (type.includes('complete')) {
+                eventClass = 'success';
+                badgeClass = 'complete';
+                badgeText = 'DONE';
+            } else if (type.includes('start')) {
+                eventClass = 'info';
+                badgeClass = 'ingest';
+                badgeText = 'START';
+            } else if (type.includes('stage')) {
+                eventClass = 'stage';
+                badgeClass = 'cognify';
+                badgeText = 'STAGE';
+            } else if (type.includes('file')) {
+                eventClass = 'info';
+                badgeClass = 'ingest';
+                badgeText = 'FILE';
+            }
+
+            const fileHTML = file ? `<span class="ticker-file">${file}</span>` : '';
+
+            return `
+                <div class="ticker-event ${eventClass}">
+                    <span class="ticker-timestamp">${timestamp}</span>
+                    <div class="ticker-content">
+                        <span class="ticker-message">${message}</span>
+                        ${fileHTML}
+                    </div>
+                    <span class="ticker-type-badge ${badgeClass}">${badgeText}</span>
+                </div>
+            `;
+        }
+
+        function formatTimeShort(timestamp) {
+            try {
+                const date = new Date(timestamp);
+                return date.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            } catch (e) {
+                return '--:--';
+            }
+        }
+
+        function stopStatusUpdate() {
+            if (statusUpdateInterval) {
+                clearInterval(statusUpdateInterval);
+                statusUpdateInterval = null;
+            }
+        }
+
+        async function loadStats() {
+            try {
+                const response = await fetch('/api/stats');
+                const stats = await response.json();
+                
+                document.getElementById('stats-documents').textContent = stats.documents;
+                document.getElementById('stats-chunks').textContent = stats.chunks;
+                document.getElementById('stats-entities').textContent = stats.entities;
+                document.getElementById('stats-relationships').textContent = stats.relationships;
+            } catch (error) {
+                console.error('Error loading stats:', error);
+            }
+        }
+
+        async function loadCentralNodes() {
+            try {
+                const response = await fetch('/api/central_nodes');
+                const nodes = await response.json();
+                
+                const container = document.getElementById('centralNodesContainer');
+                
+                if (nodes.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">⚡</div>
+                            <p>No central nodes available. Build the knowledge graph first.</p>
+                        </div>
+                    `;
+                } else {
+                    const nodeHTML = nodes.map(node => `
+                        <div class="node-item" onclick="searchCentralNode('${node.name}')">
+                            <div class="node-header">
+                                <div class="node-name">${node.name}</div>
+                                <div class="node-connections">${node.connections} connections</div>
+                            </div>
+                            <div class="node-type">${node.type}</div>
+                            <div class="node-details">${node.details}</div>
+                        </div>
+                    `).join('');
+                    
+                    container.innerHTML = nodeHTML;
+                }
+            } catch (error) {
+                console.error('Error loading central nodes:', error);
+            }
+        }
+
+        async function loadIngestStatus() {
+            try {
+                const response = await fetch('/api/ingest_status');
+                const status = await response.json();
+                
+                const statusEl = document.getElementById('ingest-status');
+                const progressEl = document.getElementById('ingest-progress');
+                const btn = document.getElementById('ingest-btn');
+                const syncBtn = document.getElementById('sync-changed-btn');
+                const stopBtn = document.getElementById('stop-ingest-btn');
+                
+                statusEl.textContent = status.status;
+                statusEl.className = 'status-value';
+                
+                const detailProgressFill = document.getElementById('detail-progress-fill');
+                const detailProgressLabel = document.getElementById('detail-progress-label');
+                const rawProgressValue = Number(status.progress ?? 0);
+                const normalizedProgress = Math.max(0, Math.min(isNaN(rawProgressValue) ? 0 : rawProgressValue, 100));
+
+                if (status.running) {
+                    statusEl.classList.add('status-running');
+                    btn.disabled = true;
+                    syncBtn.disabled = true;
+                    stopBtn.disabled = false;
+                    progressEl.style.width = normalizedProgress + '%';
+                } else {
+                    if (status.status.includes('complete')) {
+                        statusEl.classList.add('status-completed');
+                        progressEl.style.width = '100%';
+                    } else if (status.status.includes('failed') || status.status.includes('Error')) {
+                        statusEl.classList.add('status-error');
+                    }
+                    btn.disabled = false;
+                    syncBtn.disabled = false;
+                    stopBtn.disabled = true;
+                }
+
+                if (detailProgressFill) {
+                    detailProgressFill.style.width = `${normalizedProgress}%`;
+                }
+                if (detailProgressLabel) {
+                    detailProgressLabel.textContent = `${normalizedProgress}% complete`;
+                }
+            } catch (error) {
+                console.error('Error loading ingest status:', error);
+            }
+        }
+
+        async function loadCognifyStatus() {
+            try {
+                const response = await fetch('/api/cognify_status');
+                const status = await response.json();
+                
+                const statusEl = document.getElementById('cognify-status');
+                const progressEl = document.getElementById('cognify-progress');
+                const btn = document.getElementById('cognify-btn');
+                const stopBtn = document.getElementById('stop-cognify-btn');
+                
+                statusEl.textContent = status.status;
+                statusEl.className = 'status-value';
+                
+                if (status.running) {
+                    statusEl.classList.add('status-running');
+                    btn.disabled = true;
+                    stopBtn.disabled = false;
+                    progressEl.style.width = status.progress + '%';
+                } else {
+                    if (status.status.includes('complete')) {
+                        statusEl.classList.add('status-completed');
+                        progressEl.style.width = '100%';
+                    } else if (status.status.includes('failed') || status.status.includes('Error')) {
+                        statusEl.classList.add('status-error');
+                    }
+                    btn.disabled = false;
+                    stopBtn.disabled = true;
+                }
+            } catch (error) {
+                console.error('Error loading cognify status:', error);
+            }
+        }
+
+        async function loadIngestionDetails() {
+            try {
+                const response = await fetch('/api/ingestion_details');
+                const details = await response.json();
+
+                document.getElementById('detail-stage').textContent = details.stage || 'idle';
+                document.getElementById('detail-mode').textContent = details.mode || 'full';
+
+                const processed = details.processed_files ?? 0;
+                const total = details.total_files ?? 0;
+                const failed = details.failed_files ?? 0;
+                document.getElementById('detail-counts').textContent = `${processed} / ${total} processed (${failed} failed)`;
+
+                const detailProgressLabel = document.getElementById('detail-progress-label');
+                const detailEtaLabel = document.getElementById('detail-eta-label');
+                const progressPercent = total > 0 ? Math.max(0, Math.min(Math.round((processed / total) * 100), 100)) : 0;
+                if (detailProgressLabel) {
+                    detailProgressLabel.textContent = `${progressPercent}% complete`;
+                }
+
+                const nowMs = Date.now();
+                let etaText = 'ETA --:--';
+                const remaining = Math.max(0, total - processed);
+
+                if (details.running && total > 0 && remaining > 0) {
+                    if (lastIngestSample) {
+                        const processedDelta = processed - lastIngestSample.processed;
+                        const timeDeltaSec = (nowMs - lastIngestSample.timeMs) / 1000;
+
+                        if (processedDelta > 0 && timeDeltaSec > 0) {
+                            const instantRate = processedDelta / timeDeltaSec;
+                            ingestRateEwma = ingestRateEwma === null
+                                ? instantRate
+                                : (ETA_SMOOTHING_ALPHA * instantRate) + ((1 - ETA_SMOOTHING_ALPHA) * ingestRateEwma);
+                        }
+                    }
+
+                    if (ingestRateEwma && ingestRateEwma > 0) {
+                        const rawEtaSeconds = remaining / ingestRateEwma;
+                        const stabilizedEtaSeconds = Math.ceil(rawEtaSeconds / 15) * 15;
+                        etaText = `ETA ${formatWallTimeFromNow(stabilizedEtaSeconds)}`;
+                    }
+
+                    lastIngestSample = { processed, timeMs: nowMs };
+                } else if (!details.running && total > 0 && remaining === 0) {
+                    etaText = 'ETA 00:00';
+                    lastIngestSample = null;
+                    ingestRateEwma = null;
+                } else {
+                    lastIngestSample = null;
+                    ingestRateEwma = null;
+                }
+
+                if (detailEtaLabel) {
+                    detailEtaLabel.textContent = etaText;
+                }
+
+                const currentFile = details.current_file || 'N/A';
+                const currentFileEl = document.getElementById('detail-current-file');
+                currentFileEl.textContent = currentFile;
+                currentFileEl.title = currentFile;
+
+                const lastChanged = details.last_changed_file || 'No changed file yet';
+                const changedEl = document.getElementById('detail-last-changed-file');
+                changedEl.textContent = lastChanged;
+                changedEl.title = lastChanged;
+
+                const lastIngested = details.last_ingested_file || 'No file ingested yet';
+                const ingestedEl = document.getElementById('detail-last-ingested-file');
+                ingestedEl.textContent = lastIngested;
+                ingestedEl.title = lastIngested;
+
+                const lastProcessed = details.last_processed_file || 'Last processed file unavailable (cognify has not started)';
+                const processedEl = document.getElementById('detail-last-processed-file');
+                processedEl.textContent = lastProcessed;
+                processedEl.title = lastProcessed;
+
+                const config = details.config || {};
+                const keys = ['OBSIDIAN_VAULT_PATH', 'COGNEE_DATASET', 'LLM_ENDPOINT', 'EMBEDDING_ENDPOINT'];
+                const configRows = keys.map((key) => {
+                    const value = escapeHtml(String(config[key] || '-'));
+                    return `<tr><td class="config-key">${key}</td><td class="config-value">${value}</td></tr>`;
+                }).join('');
+                document.querySelector('#detail-config-table tbody').innerHTML = configRows;
+            } catch (error) {
+                console.error('Error loading ingestion details:', error);
+            }
+        }
+
+        async function startIngest() {
+            try {
+                const response = await fetch('/api/ingest', {
+                    method: 'POST'
+                });
+                
+                const status = await response.json();
+                
+                if (!status.running) {
+                    showError('Could not resume incremental ingestion');
+                }
+            } catch (error) {
+                showError('Error starting incremental ingestion');
+                console.error('Ingest error:', error);
+            }
+        }
+
+        async function syncChangedFiles() {
+            try {
+                const response = await fetch('/api/sync_changed', {
+                    method: 'POST'
+                });
+
+                const status = await response.json();
+
+                if (status.running) {
+                    showMessage('Incremental sync started (auto-cognify enabled)');
+                } else {
+                    showError('Could not start incremental sync');
+                }
+            } catch (error) {
+                showError('Error starting incremental sync');
+                console.error('Incremental sync error:', error);
+            }
+        }
+
+        async function stopIngest() {
+            try {
+                const response = await fetch('/api/stop_ingest', {
+                    method: 'POST'
+                });
+                
+                const status = await response.json();
+                
+                if (!status.running) {
+                    showMessage('Ingestion stopped');
+                }
+            } catch (error) {
+                showError('Error stopping ingestion');
+                console.error('Stop ingest error:', error);
+            }
+        }
+
+        async function startCognify() {
+            try {
+                const response = await fetch('/api/cognify', {
+                    method: 'POST'
+                });
+                
+                const status = await response.json();
+                
+                if (!status.running) {
+                    showError('Could not start cognify');
+                }
+            } catch (error) {
+                showError('Error starting cognify');
+                console.error('Cognify error:', error);
+            }
+        }
+
+        async function stopCognify() {
+            try {
+                const response = await fetch('/api/stop_cognify', {
+                    method: 'POST'
+                });
+                
+                const status = await response.json();
+                
+                if (!status.running) {
+                    showMessage('Cognify stopped');
+                }
+            } catch (error) {
+                showError('Error stopping cognify');
+                console.error('Stop cognify error:', error);
+            }
+        }
+
+        async function restartCognify() {
+            if (!confirm('This will DELETE all existing knowledge graph data and reprocess all 4720 documents from scratch. Are you sure?')) {
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/restart_cognify', {
+                    method: 'POST'
+                });
+                
+                const result = await response.json();
+                showMessage('Restarting cognify... This will take a while.');
+                
+                // Refresh status display
+                loadCognifyStatus();
+            } catch (error) {
+                showError('Error restarting cognify');
+                console.error('Restart cognify error:', error);
+            }
+        }
+
+        async function stopSystem() {
+            if (!confirm('This will stop the web app, active ingest/cognify jobs, and launcher-managed model servers. Continue?')) {
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/stop_system', {
+                    method: 'POST'
+                });
+                const result = await response.json();
+
+                stopStatusUpdate();
+                document.getElementById('stop-system-btn').disabled = true;
+                showMessage(result.message || 'System shutdown initiated');
+            } catch (error) {
+                showError('Error stopping system');
+                console.error('Stop system error:', error);
+            }
+        }
+
+        async function handleSearch() {
+            const query = document.getElementById('searchInput').value;
+            
+            if (query.trim() === '') {
+                document.getElementById('searchPreview').classList.remove('active');
+                return;
+            }
+
+            if (searchTimeout) {
+                clearTimeout(searchTimeout);
+            }
+
+            searchTimeout = setTimeout(async () => {
+                document.getElementById('searchPreview').classList.add('active');
+                document.getElementById('searchPreview').innerHTML = `
+                    <div class="loading active">
+                        <div class="spinner"></div>
+                        <p>Searching...</p>
+                    </div>
+                `;
+
+                try {
+                    const response = await fetch('/api/query', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ query: query })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.results && data.results.length > 0) {
+                        const previewHTML = data.results.slice(0, 3).map(result => `
+                            <div class="preview-item" onclick="selectPreview('${query}')">
+                                <div class="preview-text">${escapeHtml(result.text)}</div>
+                                <div class="preview-type">${result.type}</div>
+                            </div>
+                        `).join('');
+
+                        document.getElementById('searchPreview').innerHTML = previewHTML;
+                    } else {
+                        document.getElementById('searchPreview').innerHTML = `
+                            <div class="empty-state">
+                                <div class="empty-state-icon">🔍</div>
+                                <p>No matches found for "${escapeHtml(query)}"</p>
+                            </div>
+                        `;
+                    }
+                } catch (error) {
+                    document.getElementById('searchPreview').innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">⚠️</div>
+                            <p>Error searching. Please try again.</p>
+                        </div>
+                    `;
+                }
+            }, 300);
+        }
+
+        function selectPreview(query) {
+            currentQuery = query;
+            executeSearch();
+        }
+
+        async function executeSearch() {
+            const queryInput = document.getElementById('searchInput');
+            const query = queryInput.value.trim();
+            
+            if (!query) {
+                showError('Please enter a search query');
+                return;
+            }
+
+            currentQuery = query;
+            document.getElementById('searchBtn').disabled = true;
+            document.getElementById('searchBtn').textContent = 'Searching...';
+            document.getElementById('resultsContainer').innerHTML = `
+                <div class="loading active">
+                    <div class="spinner"></div>
+                    <p>Searching the knowledge graph...</p>
+                </div>
+            `;
+            document.getElementById('searchPreview').classList.remove('active');
+
+            try {
+                const response = await fetch('/api/query', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ query: query })
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    showError(data.error);
+                    showEmptyResults('Error occurred while searching');
+                } else if (data.results && data.results.length > 0) {
+                    displayResults(data.results);
+                    loadHistory();
+                } else {
+                    showEmptyResults(`No results found for "${escapeHtml(query)}"`);
+                }
+            } catch (error) {
+                showError('Network error. Please check your connection.');
+                showEmptyResults('Error communicating with the server');
+            } finally {
+                document.getElementById('searchBtn').disabled = false;
+                document.getElementById('searchBtn').textContent = 'Search';
+            }
+        }
+
+        function displayResults(results) {
+            const container = document.getElementById('resultsContainer');
+            
+            if (results.length === 0) {
+                showEmptyResults(`No results found for "${escapeHtml(currentQuery)}"`);
+                return;
+            }
+
+            const resultsHTML = results.map(result => `
+                <div class="result-item">
+                    <div class="result-text">${escapeHtml(result.text)}</div>
+                    <div class="result-meta">
+                        <div class="result-type">${result.type}</div>
+                        <div class="result-score">${(result.score * 100).toFixed(0)}% match</div>
+                    </div>
+                </div>
+            `).join('');
+
+            container.innerHTML = resultsHTML;
+        }
+
+        function showEmptyResults(message) {
+            document.getElementById('resultsContainer').innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">🔍</div>
+                    <p>${message}</p>
+                </div>
+            `;
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.classList.add('active');
+            
+            setTimeout(() => {
+                errorDiv.classList.remove('active');
+            }, 5000);
+        }
+
+        function showMessage(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.style.backgroundColor = 'rgba(0, 255, 136, 0.1)';
+            errorDiv.style.borderColor = 'rgba(0, 255, 136, 0.3)';
+            errorDiv.style.color = '#00ff88';
+            errorDiv.classList.add('active');
+            
+            setTimeout(() => {
+                errorDiv.classList.remove('active');
+                errorDiv.style.backgroundColor = 'rgba(255, 68, 102, 0.1)';
+                errorDiv.style.borderColor = 'rgba(255, 68, 102, 0.3)';
+                errorDiv.style.color = '#ff4466';
+            }, 5000);
+        }
+
+        async function loadHistory() {
+            try {
+                const response = await fetch('/api/history');
+                const history = await response.json();
+                
+                const container = document.getElementById('historyContainer');
+                
+                if (history.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📜</div>
+                            <p>No queries yet. Start searching to build history.</p>
+                        </div>
+                    `;
+                } else {
+                    const historyHTML = history.slice(-10).reverse().map(item => `
+                        <div class="history-item" onclick="loadHistoryQuery('${escapeHtml(item.query)}')">
+                            <div class="history-query">${escapeHtml(item.query)}</div>
+                            <div class="history-meta">
+                                <div class="history-time">${formatTime(item.timestamp)}</div>
+                                <div class="history-count">${item.result_count} results</div>
+                            </div>
+                        </div>
+                    `).join('');
+                    
+                    container.innerHTML = historyHTML;
+                }
+            } catch (error) {
+                console.error('Error loading history:', error);
+            }
+        }
+
+        function loadHistoryQuery(query) {
+            document.getElementById('searchInput').value = query;
+            executeSearch();
+        }
+
+        function searchCentralNode(name) {
+            document.getElementById('searchInput').value = name;
+            executeSearch();
+        }
+
+        async function exportGraph() {
+            try {
+                const response = await fetch('/api/export_graph');
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                } else {
+                    alert('Graph data exported successfully. Check graph_data.json file.');
+                }
+            } catch (error) {
+                showError('Error exporting graph data');
+            }
+        }
+
+        function formatTime(timestamp) {
+            const date = new Date(timestamp);
+            const now = new Date();
+            const diff = now - date;
+            
+            if (diff < 60000) {
+                return 'Just now';
+            } else if (diff < 3600000) {
+                return `${Math.floor(diff / 60000)} min ago`;
+            } else if (diff < 86400000) {
+                return `${Math.floor(diff / 3600000)} hours ago`;
+            } else {
+                return date.toLocaleDateString();
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            startStatusUpdate();
+            startActivityTicker();
+            loadStats();
+            loadCentralNodes();
+            loadHistory();
+            loadIngestStatus();
+            loadCognifyStatus();
+            loadIngestionDetails();
+        });
+
+        window.addEventListener('beforeunload', function() {
+            stopStatusUpdate();
+            stopActivityTicker();
+        });
+
+        document.getElementById('searchInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                executeSearch();
+            }
+        });
+    </script>
+</body>
+</html>

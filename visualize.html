@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cognee Knowledge Graph Visualizer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            overflow: hidden;
+        }
+        #container { display: flex; height: 100vh; }
+        #sidebar {
+            width: 320px;
+            background: #16213e;
+            padding: 16px;
+            overflow-y: auto;
+            border-right: 1px solid #0f3460;
+        }
+        #graph-container {
+            flex: 1;
+            position: relative;
+        }
+        #graph {
+            width: 100%;
+            height: 100%;
+            cursor: grab;
+        }
+        #graph:active { cursor: grabbing; }
+        .header { 
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #0f3460;
+        }
+        .stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .stat-box {
+            background: #0f3460;
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        .stat-value { font-size: 24px; font-weight: 700; color: #e94560; }
+        .stat-label { font-size: 11px; color: #888; margin-top: 4px; }
+        
+        .controls { margin-bottom: 16px; }
+        .control-group { margin-bottom: 12px; }
+        .control-label { 
+            font-size: 12px; 
+            color: #888; 
+            margin-bottom: 6px;
+            display: block;
+        }
+        input[type="text"], select, input[type="range"] {
+            width: 100%;
+            padding: 8px 12px;
+            background: #0f3460;
+            border: 1px solid #1a1a2e;
+            border-radius: 6px;
+            color: #eee;
+            font-size: 14px;
+        }
+        input[type="text"]:focus, select:focus {
+            outline: none;
+            border-color: #e94560;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            padding: 0;
+            height: 6px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #e94560;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .range-value {
+            text-align: right;
+            font-size: 12px;
+            color: #e94560;
+            margin-top: 4px;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            background: #e94560;
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            margin-bottom: 8px;
+        }
+        button:hover { background: #ff6b6b; }
+        button.secondary { background: #0f3460; }
+        button.secondary:hover { background: #1a3a6e; }
+        
+        #node-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .node-item {
+            padding: 8px 12px;
+            background: #0f3460;
+            border-radius: 6px;
+            margin-bottom: 6px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .node-item:hover { background: #1a3a6e; }
+        .node-item.selected { border-left: 3px solid #e94560; }
+        .node-type { 
+            font-size: 10px; 
+            color: #888;
+            display: block;
+        }
+        
+        #tooltip {
+            position: absolute;
+            background: #16213e;
+            border: 1px solid #0f3460;
+            border-radius: 8px;
+            padding: 12px;
+            max-width: 300px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            z-index: 100;
+        }
+        #tooltip.visible { opacity: 1; }
+        #tooltip h3 { 
+            color: #e94560;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+        #tooltip p { font-size: 12px; line-height: 1.5; }
+        #tooltip .type { 
+            display: inline-block;
+            background: #0f3460;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 10px;
+            margin-bottom: 8px;
+        }
+        
+        .legend {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid #0f3460;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 6px;
+            font-size: 12px;
+        }
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .selected-node-info {
+            background: #0f3460;
+            padding: 12px;
+            border-radius: 6px;
+            margin-bottom: 12px;
+        }
+        .selected-node-info .name {
+            font-weight: 600;
+            color: #e94560;
+            margin-bottom: 4px;
+        }
+        .selected-node-info .type {
+            font-size: 11px;
+            color: #888;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <div class="header">Knowledge Graph</div>
+            
+            <div class="stats">
+                <div class="stat-box">
+                    <div class="stat-value" id="node-count">0</div>
+                    <div class="stat-label">Nodes</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-value" id="edge-count">0</div>
+                    <div class="stat-label">Edges</div>
+                </div>
+            </div>
+            
+            <div class="controls">
+                <div class="control-group">
+                    <label class="control-label">Search nodes</label>
+                    <input type="text" id="search" placeholder="Type to search...">
+                </div>
+                <div class="control-group">
+                    <label class="control-label">Filter by type</label>
+                    <select id="type-filter">
+                        <option value="all">All types</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label class="control-label">Graph Depth (hops from selected)</label>
+                    <input type="range" id="depth-slider" min="1" max="5" value="2">
+                    <div class="range-value"><span id="depth-value">2</span> hop(s)</div>
+                </div>
+                <button onclick="loadFromAPI()">Load from Cognee</button>
+                <button class="secondary" onclick="loadFromFile()">Load JSON File</button>
+                <button class="secondary" onclick="showAllNodes()">Show All Nodes</button>
+            </div>
+            
+            <div id="selected-node-display" style="display: none;"></div>
+            
+            <div class="header" style="font-size:14px;">Nodes</div>
+            <div id="node-list"></div>
+            
+            <div class="legend">
+                <div class="legend-item"><div class="legend-color" style="background:#e94560"></div>Person</div>
+                <div class="legend-item"><div class="legend-color" style="background:#4ecdc4"></div>Organization</div>
+                <div class="legend-item"><div class="legend-color" style="background:#ffe66d"></div>Location</div>
+                <div class="legend-item"><div class="legend-color" style="background:#95e1d3"></div>Product</div>
+                <div class="legend-item"><div class="legend-color" style="background:#a8d8ea"></div>Concept</div>
+                <div class="legend-item"><div class="legend-color" style="background:#888"></div>Other</div>
+            </div>
+        </div>
+        
+        <div id="graph-container">
+            <svg id="graph"></svg>
+            <div id="tooltip">
+                <span class="type" id="tooltip-type">Entity</span>
+                <h3 id="tooltip-name">Node Name</h3>
+                <p id="tooltip-desc">Description...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Full graph data (before filtering)
+        let allNodes = [];
+        let allEdges = [];
+        
+        // Displayed graph data (after filtering)
+        let nodes = [];
+        let edges = [];
+        let selectedNode = null;
+        let transform = { x: 0, y: 0, scale: 1 };
+        let isDragging = false;
+        let dragStart = { x: 0, y: 0 };
+        
+        // SVG setup
+        const svg = document.getElementById('graph');
+        const tooltip = document.getElementById('tooltip');
+        let width, height;
+        
+        function resize() {
+            const container = document.getElementById('graph-container');
+            width = container.clientWidth;
+            height = container.clientHeight;
+            svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+        
+        // Color mapping
+        const typeColors = {
+            'person': '#e94560',
+            'people': '#e94560',
+            'organization': '#4ecdc4',
+            'company': '#4ecdc4',
+            'location': '#ffe66d',
+            'place': '#ffe66d',
+            'product': '#95e1d3',
+            'concept': '#a8d8ea',
+            'entity': '#888',
+            'entitytype': '#666',
+            'textdocument': '#a8d8ea',
+            'documentchunk': '#666'
+        };
+        
+        function getColor(type) {
+            const t = (type || '').toLowerCase();
+            return typeColors[t] || '#888';
+        }
+        
+        // Physics simulation
+        let simulation = {
+            alpha: 1,
+            nodes: [],
+            edges: []
+        };
+        
+        function tick() {
+            if (simulation.alpha > 0.001) {
+                simulation.alpha *= 0.99;
+                
+                // Apply forces
+                simulation.nodes.forEach((node, i) => {
+                    // Center gravity
+                    node.vx = (width/2 - node.x) * 0.001;
+                    node.vy = (height/2 - node.y) * 0.001;
+                    
+                    // Repulsion
+                    simulation.nodes.forEach((other, j) => {
+                        if (i === j) return;
+                        const dx = node.x - other.x;
+                        const dy = node.y - other.y;
+                        const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+                        const force = 5000 / (dist * dist);
+                        node.vx += (dx / dist) * force;
+                        node.vy += (dy / dist) * force;
+                    });
+                });
+                
+                // Edge attraction
+                simulation.edges.forEach(edge => {
+                    const source = simulation.nodes.find(n => n.id === edge.source);
+                    const target = simulation.nodes.find(n => n.id === edge.target);
+                    if (!source || !target) return;
+                    
+                    const dx = target.x - source.x;
+                    const dy = target.y - source.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+                    const force = (dist - 100) * 0.01;
+                    
+                    source.vx += (dx / dist) * force;
+                    source.vy += (dy / dist) * force;
+                    target.vx -= (dx / dist) * force;
+                    target.vy -= (dy / dist) * force;
+                });
+                
+                // Apply velocity
+                simulation.nodes.forEach(node => {
+                    if (!node.fixed) {
+                        node.x += node.vx * simulation.alpha;
+                        node.y += node.vy * simulation.alpha;
+                        // Keep in bounds
+                        node.x = Math.max(50, Math.min(width - 50, node.x));
+                        node.y = Math.max(50, Math.min(height - 50, node.y));
+                    }
+                });
+                
+                render();
+                requestAnimationFrame(tick);
+            }
+        }
+        
+        function render() {
+            const g = svg.querySelector('g') || document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            g.innerHTML = '';
+            g.setAttribute('transform', `translate(${transform.x}, ${transform.y}) scale(${transform.scale})`);
+            
+            // Draw edges
+            simulation.edges.forEach(edge => {
+                const source = simulation.nodes.find(n => n.id === edge.source);
+                const target = simulation.nodes.find(n => n.id === edge.target);
+                if (!source || !target) return;
+                
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', source.x);
+                line.setAttribute('y1', source.y);
+                line.setAttribute('x2', target.x);
+                line.setAttribute('y2', target.y);
+                line.setAttribute('stroke', '#444');
+                line.setAttribute('stroke-width', '1');
+                line.setAttribute('opacity', '0.5');
+                g.appendChild(line);
+            });
+            
+            // Draw nodes
+            simulation.nodes.forEach(node => {
+                const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                group.setAttribute('transform', `translate(${node.x}, ${node.y})`);
+                group.style.cursor = 'pointer';
+                
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('r', node.r || 20);
+                circle.setAttribute('fill', getColor(node.type));
+                circle.setAttribute('stroke', selectedNode === node.id ? '#fff' : 'none');
+                circle.setAttribute('stroke-width', '2');
+                group.appendChild(circle);
+                
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('dy', '0.35em');
+                text.setAttribute('fill', '#fff');
+                text.setAttribute('font-size', '10');
+                text.setAttribute('font-weight', '500');
+                const name = node.name || node.id;
+                text.textContent = name.length > 15 ? name.substring(0, 15) + '...' : name;
+                group.appendChild(text);
+                
+                // Event handlers
+                group.addEventListener('mouseenter', (e) => showTooltip(node, e));
+                group.addEventListener('mouseleave', hideTooltip);
+                group.addEventListener('click', () => selectAndFocusNode(node));
+                
+                g.appendChild(group);
+            });
+            
+            if (!svg.contains(g)) svg.appendChild(g);
+        }
+        
+        function showTooltip(node, event) {
+            document.getElementById('tooltip-type').textContent = node.type || 'Entity';
+            document.getElementById('tooltip-name').textContent = node.name || node.id;
+            document.getElementById('tooltip-desc').textContent = node.description || 'No description';
+            
+            const rect = document.getElementById('graph-container').getBoundingClientRect();
+            tooltip.style.left = (event.clientX - rect.left + 15) + 'px';
+            tooltip.style.top = (event.clientY - rect.top + 15) + 'px';
+            tooltip.classList.add('visible');
+        }
+        
+        function hideTooltip() {
+            tooltip.classList.remove('visible');
+        }
+        
+        function selectNode(nodeId) {
+            selectedNode = nodeId;
+            
+            // Update sidebar selection
+            document.querySelectorAll('.node-item').forEach(el => {
+                el.classList.toggle('selected', el.dataset.id === nodeId);
+            });
+            
+            // Update selected node display
+            const display = document.getElementById('selected-node-display');
+            if (nodeId) {
+                const node = allNodes.find(n => n.id === nodeId);
+                if (node) {
+                    display.style.display = 'block';
+                    display.innerHTML = `
+                        <div class="selected-node-info">
+                            <div class="name">${node.name || node.id}</div>
+                            <div class="type">${node.type || 'Entity'}</div>
+                        </div>
+                    `;
+                }
+            } else {
+                display.style.display = 'none';
+            }
+            
+            render();
+        }
+        
+        // Get all nodes within N hops from a starting node
+        function getNodesWithinHops(startNodeId, maxHops) {
+            const visited = new Set();
+            const queue = [[startNodeId, 0]];
+            const resultNodes = new Set([startNodeId]);
+            
+            while (queue.length > 0) {
+                const [nodeId, hops] = queue.shift();
+                
+                if (hops >= maxHops) continue;
+                
+                // Find all connected nodes
+                allEdges.forEach(edge => {
+                    let neighborId = null;
+                    if (edge.source === nodeId && !visited.has(edge.target)) {
+                        neighborId = edge.target;
+                    } else if (edge.target === nodeId && !visited.has(edge.source)) {
+                        neighborId = edge.source;
+                    }
+                    
+                    if (neighborId) {
+                        visited.add(neighborId);
+                        resultNodes.add(neighborId);
+                        queue.push([neighborId, hops + 1]);
+                    }
+                });
+            }
+            
+            return resultNodes;
+        }
+        
+        // Filter graph to show only nodes within N hops of selected node
+        function filterGraphToNode(nodeId, maxHops) {
+            const validNodeIds = getNodesWithinHops(nodeId, maxHops);
+            
+            // Filter nodes
+            nodes = allNodes.filter(n => validNodeIds.has(n.id));
+            
+            // Filter edges (both source and target must be in valid nodes)
+            edges = allEdges.filter(e => 
+                validNodeIds.has(e.source) && validNodeIds.has(e.target)
+            );
+            
+            // Update display
+            document.getElementById('node-count').textContent = nodes.length;
+            document.getElementById('edge-count').textContent = edges.length;
+            
+            // Reinitialize simulation with filtered data
+            initializeSimulation();
+            updateNodeList();
+        }
+        
+        function showAllNodes() {
+            nodes = [...allNodes];
+            edges = [...allEdges];
+            selectedNode = null;
+            
+            document.getElementById('node-count').textContent = nodes.length;
+            document.getElementById('edge-count').textContent = edges.length;
+            
+            document.getElementById('selected-node-display').style.display = 'none';
+            
+            initializeSimulation();
+            updateNodeList();
+        }
+        
+        function selectAndFocusNode(node) {
+            const depth = parseInt(document.getElementById('depth-slider').value);
+            selectedNode = node.id;
+            filterGraphToNode(node.id, depth);
+            
+            // Center on the node
+            const simNode = simulation.nodes.find(n => n.id === node.id);
+            if (simNode) {
+                transform.x = width/2 - simNode.x * transform.scale;
+                transform.y = height/2 - simNode.y * transform.scale;
+            }
+        }
+        
+        function focusNode(id) {
+            const node = allNodes.find(n => n.id === id);
+            if (node) {
+                selectAndFocusNode(node);
+            }
+        }
+        
+        // Pan and zoom
+        svg.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            dragStart = { x: e.clientX - transform.x, y: e.clientY - transform.y };
+        });
+        
+        svg.addEventListener('mousemove', (e) => {
+            if (isDragging) {
+                transform.x = e.clientX - dragStart.x;
+                transform.y = e.clientY - dragStart.y;
+                render();
+            }
+        });
+        
+        svg.addEventListener('mouseup', () => isDragging = false);
+        svg.addEventListener('mouseleave', () => isDragging = false);
+        
+        svg.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const scale = e.deltaY > 0 ? 0.9 : 1.1;
+            transform.scale = Math.max(0.1, Math.min(5, transform.scale * scale));
+            render();
+        });
+        
+        // Data loading
+        function initializeSimulation() {
+            simulation.nodes = nodes.map((n, i) => ({
+                ...n,
+                x: n.x || width/2 + (Math.random() - 0.5) * 400,
+                y: n.y || height/2 + (Math.random() - 0.5) * 400,
+                vx: 0, vy: 0,
+                r: 15 + Math.min((n.connections || 1) * 3, 15)
+            }));
+            simulation.edges = edges.map(e => ({
+                source: typeof e.source === 'object' ? e.source.id : e.source,
+                target: typeof e.target === 'object' ? e.target.id : e.target,
+                label: e.label || e.relationship_name || ''
+            }));
+            simulation.alpha = 1;
+            
+            tick();
+        }
+        
+        function setData(data) {
+            allNodes = data.nodes || [];
+            allEdges = data.edges || [];
+            
+            // Show all by default
+            showAllNodes();
+            
+            // Update type filter
+            const types = [...new Set(allNodes.map(n => n.type).filter(Boolean))];
+            const typeFilter = document.getElementById('type-filter');
+            typeFilter.innerHTML = '<option value="all">All types</option>';
+            types.forEach(t => {
+                typeFilter.innerHTML += `<option value="${t}">${t}</option>`;
+            });
+        }
+        
+        function updateNodeList() {
+            const search = document.getElementById('search').value.toLowerCase();
+            const typeFilter = document.getElementById('type-filter').value;
+            
+            // Filter from allNodes, not displayed nodes
+            let filtered = allNodes;
+            if (search) {
+                filtered = filtered.filter(n => 
+                    (n.name || '').toLowerCase().includes(search) ||
+                    (n.description || '').toLowerCase().includes(search)
+                );
+            }
+            if (typeFilter !== 'all') {
+                filtered = filtered.filter(n => n.type === typeFilter);
+            }
+            
+            const list = document.getElementById('node-list');
+            list.innerHTML = filtered.slice(0, 100).map(n => `
+                <div class="node-item ${selectedNode === n.id ? 'selected' : ''}" 
+                     data-id="${n.id}" 
+                     onclick="focusNode('${n.id}')">
+                    ${n.name || n.id}
+                    <span class="node-type">${n.type || 'Entity'}</span>
+                </div>
+            `).join('');
+        }
+        
+        document.getElementById('search').addEventListener('input', updateNodeList);
+        document.getElementById('type-filter').addEventListener('change', updateNodeList);
+        
+        // Depth slider handler
+        document.getElementById('depth-slider').addEventListener('input', function(e) {
+            document.getElementById('depth-value').textContent = e.target.value;
+        });
+        
+        // Update graph when depth changes if a node is selected
+        document.getElementById('depth-slider').addEventListener('change', function(e) {
+            if (selectedNode) {
+                filterGraphToNode(selectedNode, parseInt(e.target.value));
+            }
+        });
+        
+        // Load from Cognee API
+        async function loadFromAPI() {
+            const query = prompt('Search query (or leave empty for all):', '');
+            if (query === null) return;
+            
+            try {
+                const response = await fetch('/api/graph', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query })
+                });
+                
+                if (!response.ok) throw new Error('API error');
+                const data = await response.json();
+                setData(data);
+            } catch (e) {
+                alert('Failed to load from API. Make sure the Cognee server is running.');
+                console.error(e);
+            }
+        }
+        
+        // Load from JSON file (auto-load graph_data.json)
+        async function loadFromFile() {
+            // Try to load graph_data.json automatically first
+            try {
+                const response = await fetch('graph_data.json');
+                if (response.ok) {
+                    const data = await response.json();
+                    setData(data);
+                    return;
+                }
+            } catch (e) {
+                console.log('Auto-load failed, trying file picker');
+            }
+            
+            // Fall back to file picker
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.json';
+            input.onchange = (e) => {
+                const file = e.target.files[0];
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target.result);
+                        setData(data);
+                    } catch (err) {
+                        alert('Invalid JSON file');
+                    }
+                };
+                reader.readAsText(file);
+            };
+            input.click();
+        }
+        
+        // Try to auto-load on startup
+        loadFromFile();
+    </script>
+</body>
+</html>
