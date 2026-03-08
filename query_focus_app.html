@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cognee Query Workbench</title>
+    <style>
+        :root {
+            --bg-main: #08131a;
+            --bg-alt: #10222b;
+            --panel: rgba(8, 26, 33, 0.84);
+            --panel-soft: rgba(14, 34, 43, 0.72);
+            --border: rgba(151, 196, 211, 0.26);
+            --text: #eaf8ff;
+            --muted: #a3c0cc;
+            --accent: #4fd1c5;
+            --accent-2: #f59e0b;
+            --good: #22c55e;
+            --warn: #f59e0b;
+            --bad: #ef4444;
+            --shadow: 0 14px 35px rgba(0, 0, 0, 0.35);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: "Space Grotesk", "Manrope", "Noto Sans", sans-serif;
+            min-height: 100vh;
+            color: var(--text);
+            background:
+                radial-gradient(circle at 15% 20%, rgba(79, 209, 197, 0.13), transparent 32%),
+                radial-gradient(circle at 85% 0%, rgba(245, 158, 11, 0.11), transparent 34%),
+                linear-gradient(165deg, #071218 0%, #0e1f29 45%, #08131a 100%);
+            padding: 18px;
+        }
+
+        .page {
+            max-width: 1500px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 0.95fr 1.7fr 1.35fr;
+            gap: 16px;
+        }
+
+        .header {
+            grid-column: 1 / -1;
+            border: 1px solid var(--border);
+            background: linear-gradient(120deg, rgba(16, 34, 43, 0.94), rgba(11, 27, 35, 0.88));
+            border-radius: 18px;
+            box-shadow: var(--shadow);
+            padding: 16px 18px;
+            display: grid;
+            grid-template-columns: 1.4fr 1fr;
+            gap: 12px;
+            align-items: center;
+        }
+
+        h1 {
+            font-size: clamp(1.4rem, 2.2vw, 2rem);
+            margin-bottom: 6px;
+            letter-spacing: 0.01em;
+        }
+
+        .sub {
+            color: var(--muted);
+            font-size: 0.95rem;
+        }
+
+        .header-right {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .badge {
+            border: 1px solid var(--border);
+            background: rgba(18, 42, 52, 0.9);
+            color: var(--text);
+            border-radius: 999px;
+            font-size: 0.76rem;
+            padding: 7px 10px;
+            white-space: nowrap;
+        }
+
+        .badge.good { border-color: rgba(34, 197, 94, 0.55); }
+        .badge.warn { border-color: rgba(245, 158, 11, 0.55); }
+        .badge.bad { border-color: rgba(239, 68, 68, 0.55); }
+
+        .panel {
+            border: 1px solid var(--border);
+            background: var(--panel);
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+            padding: 14px;
+        }
+
+        .results-panel {
+            min-height: 72vh;
+        }
+
+        .panel h2 {
+            font-size: 1rem;
+            margin-bottom: 10px;
+            color: var(--accent);
+            letter-spacing: 0.02em;
+        }
+
+        .search-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            background: var(--panel-soft);
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 10px;
+            padding: 10px 11px;
+            font-size: 0.95rem;
+            outline: none;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px rgba(79, 209, 197, 0.2);
+        }
+
+        button {
+            background: linear-gradient(135deg, #2dbcae, #1f9d91);
+            color: #e8fffd;
+            border: none;
+            border-radius: 10px;
+            padding: 10px 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .hint {
+            color: var(--muted);
+            font-size: 0.85rem;
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .metric {
+            background: var(--panel-soft);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px;
+        }
+
+        .metric .k {
+            color: var(--muted);
+            font-size: 0.76rem;
+            margin-bottom: 4px;
+        }
+
+        .metric .v {
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .list {
+            display: grid;
+            gap: 8px;
+            max-height: 500px;
+            overflow: auto;
+            padding-right: 4px;
+        }
+
+        .item {
+            background: var(--panel-soft);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 9px;
+            display: grid;
+            gap: 4px;
+        }
+
+        .item button {
+            justify-self: start;
+            padding: 6px 9px;
+            font-size: 0.77rem;
+            border-radius: 8px;
+        }
+
+        .line {
+            display: flex;
+            justify-content: space-between;
+            gap: 6px;
+            color: var(--muted);
+            font-size: 0.78rem;
+        }
+
+        .query-text {
+            font-size: 0.9rem;
+            line-height: 1.35;
+            word-break: break-word;
+        }
+
+        .results {
+            display: grid;
+            gap: 8px;
+            max-height: 720px;
+            overflow: auto;
+            padding-right: 3px;
+        }
+
+        .result {
+            border: 1px solid var(--border);
+            border-left: 4px solid var(--accent-2);
+            background: rgba(13, 31, 39, 0.85);
+            border-radius: 12px;
+            padding: 10px;
+        }
+
+        .result-head {
+            display: flex;
+            justify-content: space-between;
+            color: var(--muted);
+            font-size: 0.76rem;
+            margin-bottom: 5px;
+        }
+
+        .result-text {
+            line-height: 1.45;
+            white-space: pre-wrap;
+            font-size: 0.9rem;
+        }
+
+        .result-text.clamped {
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .result-toggle {
+            margin-top: 7px;
+            padding: 5px 9px;
+            font-size: 0.75rem;
+            border-radius: 8px;
+            background: rgba(31, 157, 145, 0.28);
+            border: 1px solid var(--border);
+            color: var(--text);
+        }
+
+        .empty {
+            border: 1px dashed var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            color: var(--muted);
+            text-align: center;
+        }
+
+        .toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        a.nav {
+            color: var(--accent);
+            text-decoration: none;
+            font-size: 0.86rem;
+        }
+
+        @media (max-width: 1200px) {
+            .page {
+                grid-template-columns: 1fr 1fr;
+            }
+            .full {
+                grid-column: 1 / -1;
+            }
+            .results-panel {
+                min-height: 60vh;
+            }
+        }
+
+        @media (max-width: 840px) {
+            .page {
+                grid-template-columns: 1fr;
+            }
+            .header {
+                grid-template-columns: 1fr;
+            }
+            .header-right {
+                justify-content: flex-start;
+            }
+            .results {
+                max-height: 560px;
+            }
+        }
+
+        @media (min-width: 1201px) {
+            .search-panel {
+                grid-column: 1 / -1;
+            }
+
+            .results-panel {
+                grid-column: 2 / 4;
+                grid-row: 3 / span 3;
+            }
+
+            .side-panel {
+                grid-column: 1 / 2;
+            }
+
+            .results {
+                max-height: calc(72vh - 70px);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="page">
+        <header class="header">
+            <div>
+                <h1>Query Workbench</h1>
+                <p class="sub">A dedicated interface for search, query history, query analytics, and most connected nodes.</p>
+            </div>
+            <div class="header-right">
+                <span id="ingestBadge" class="badge">Ingest: unknown</span>
+                <span id="cognifyBadge" class="badge">Cognify: unknown</span>
+                <a class="nav" href="/">Open full control UI</a>
+            </div>
+        </header>
+
+        <section class="panel full search-panel">
+            <h2>Search</h2>
+            <div class="search-row">
+                <input id="queryInput" type="text" placeholder="Ask about notes, entities, relationships, timelines...">
+                <button id="searchBtn">Search</button>
+            </div>
+            <p class="hint">Uses existing backend services and writes to shared query history.</p>
+        </section>
+
+        <section class="panel side-panel">
+            <h2>Query Metrics</h2>
+            <div id="metrics" class="metrics"></div>
+        </section>
+
+        <section class="panel side-panel">
+            <div class="toolbar">
+                <h2>Most Frequent Queries</h2>
+            </div>
+            <div id="topQueries" class="list"></div>
+        </section>
+
+        <section class="panel results-panel">
+            <div class="toolbar">
+                <h2>Results</h2>
+                <span id="resultMeta" class="hint">No query executed yet.</span>
+            </div>
+            <div id="results" class="results"></div>
+        </section>
+
+        <section class="panel side-panel">
+            <h2>Recent Queries</h2>
+            <div id="recentQueries" class="list"></div>
+        </section>
+
+        <section class="panel side-panel">
+            <h2>Most Connected Nodes</h2>
+            <div id="centralNodes" class="list"></div>
+        </section>
+    </div>
+
+    <script>
+        const state = {
+            insights: null,
+            stats: null,
+            nodes: [],
+            lastResults: [],
+            activeStream: null,
+        };
+
+        const queryInput = document.getElementById("queryInput");
+        const searchBtn = document.getElementById("searchBtn");
+
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/\"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        async function api(path, options) {
+            const response = await fetch(path, options);
+            if (!response.ok) {
+                const text = await response.text();
+                throw new Error(text || `Request failed: ${response.status}`);
+            }
+            return await response.json();
+        }
+
+        function formatTime(ts) {
+            if (!ts) {
+                return "-";
+            }
+            const dt = new Date(ts);
+            return Number.isNaN(dt.getTime()) ? ts : dt.toLocaleString();
+        }
+
+        function setBadge(elementId, label, running) {
+            const el = document.getElementById(elementId);
+            el.textContent = label;
+            el.classList.remove("good", "warn", "bad");
+            if (running === true) {
+                el.classList.add("warn");
+            } else if (running === false) {
+                el.classList.add("good");
+            } else {
+                el.classList.add("bad");
+            }
+        }
+
+        function renderMetrics() {
+            const wrap = document.getElementById("metrics");
+            const totals = state.insights?.totals || {};
+            const stats = state.stats || {};
+            const cards = [
+                ["Queries", totals.total_queries ?? 0],
+                ["Success Rate", `${totals.success_rate ?? 0}%`],
+                ["Docs", stats.documents ?? 0],
+                ["Entities", stats.entities ?? 0],
+                ["Relationships", stats.relationships ?? 0],
+                ["Graph Nodes", stats.nodes ?? 0],
+            ];
+
+            wrap.innerHTML = cards
+                .map(([k, v]) => `<div class="metric"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(v)}</div></div>`)
+                .join("");
+        }
+
+        function renderTopQueries() {
+            const wrap = document.getElementById("topQueries");
+            const items = state.insights?.top_queries || [];
+
+            if (!items.length) {
+                wrap.innerHTML = '<div class="empty">No query history yet.</div>';
+                return;
+            }
+
+            wrap.innerHTML = items
+                .map((item) => `
+                    <div class="item">
+                        <div class="query-text">${escapeHtml(item.query)}</div>
+                        <div class="line"><span>Runs: ${escapeHtml(item.runs)}</span><span>Avg results: ${escapeHtml(item.avg_results)}</span></div>
+                        <div class="line"><span>Max results: ${escapeHtml(item.max_results)}</span><span>${escapeHtml(formatTime(item.last_run))}</span></div>
+                        <button class="query-action" data-query="${encodeURIComponent(item.query || "")}">Run query</button>
+                    </div>
+                `)
+                .join("");
+        }
+
+        function renderRecentQueries() {
+            const wrap = document.getElementById("recentQueries");
+            const items = state.insights?.recent_queries || [];
+
+            if (!items.length) {
+                wrap.innerHTML = '<div class="empty">Recent queries will appear here.</div>';
+                return;
+            }
+
+            wrap.innerHTML = items
+                .map((item) => `
+                    <div class="item">
+                        <div class="query-text">${escapeHtml(item.query)}</div>
+                        <div class="line"><span>Results: ${escapeHtml(item.result_count)}</span><span>${escapeHtml(formatTime(item.timestamp))}</span></div>
+                        <button class="query-action" data-query="${encodeURIComponent(item.query || "")}">Re-run</button>
+                    </div>
+                `)
+                .join("");
+        }
+
+        function renderCentralNodes() {
+            const wrap = document.getElementById("centralNodes");
+            const items = state.nodes || [];
+
+            if (!items.length) {
+                wrap.innerHTML = '<div class="empty">No central nodes available. Build/export graph first.</div>';
+                return;
+            }
+
+            wrap.innerHTML = items
+                .map((node) => `
+                    <div class="item">
+                        <div class="query-text">${escapeHtml(node.name || node.id || "Unknown")}</div>
+                        <div class="line"><span>Type: ${escapeHtml(node.type || "entity")}</span><span>Connections: ${escapeHtml(node.connections || 0)}</span></div>
+                        <button class="query-action" data-query="${encodeURIComponent(node.name || node.id || "")}">Search around node</button>
+                    </div>
+                `)
+                .join("");
+        }
+
+        function needsCollapse(text) {
+            const raw = String(text || "");
+            const lines = raw.split(/\r?\n/);
+            if (lines.length > 3) {
+                return true;
+            }
+            const estimatedLines = Math.ceil(raw.length / 170);
+            return estimatedLines > 3;
+        }
+
+        function renderResults() {
+            const wrap = document.getElementById("results");
+            const results = state.lastResults || [];
+            const meta = document.getElementById("resultMeta");
+
+            if (!results.length) {
+                wrap.innerHTML = '<div class="empty">Run a query to see matching context and entities.</div>';
+                return;
+            }
+
+            meta.textContent = `${results.length} results (ranked)`;
+            wrap.innerHTML = results
+                .map((row, idx) => {
+                    const text = row.text || "";
+                    const collapse = needsCollapse(text);
+                    return `
+                    <article class="result">
+                        <div class="result-head"><span>#${idx + 1} | ${escapeHtml(row.type || "unknown")}</span><span>Score: ${escapeHtml((row.score ?? 0).toFixed ? row.score.toFixed(4) : row.score)}</span></div>
+                        <div id="result-text-${idx}" class="result-text ${collapse ? "clamped" : ""}">${escapeHtml(text)}</div>
+                        ${collapse ? `<button class="result-toggle" data-target="result-text-${idx}" aria-expanded="false">Show more</button>` : ""}
+                    </article>
+                `;
+                })
+                .join("");
+        }
+
+        async function refreshQueryPanels() {
+            const [insights, nodes] = await Promise.all([
+                api("/api/query_insights"),
+                api("/api/central_nodes"),
+            ]);
+            state.insights = insights;
+            state.nodes = Array.isArray(nodes) ? nodes : [];
+            renderMetrics();
+            renderTopQueries();
+            renderRecentQueries();
+            renderCentralNodes();
+        }
+
+        async function refreshStatuses() {
+            const [stats, ingest, cognify] = await Promise.all([
+                api("/api/stats"),
+                api("/api/ingest_status"),
+                api("/api/cognify_status"),
+            ]);
+
+            state.stats = stats || {};
+            renderMetrics();
+
+            const ingestRunning = typeof ingest?.running === "boolean" ? ingest.running : null;
+            const cognifyRunning = typeof cognify?.running === "boolean" ? cognify.running : null;
+            setBadge("ingestBadge", `Ingest: ${ingest?.status || "unknown"}`, ingestRunning);
+            setBadge("cognifyBadge", `Cognify: ${cognify?.status || "unknown"}`, cognifyRunning);
+        }
+
+        async function runQuery(query) {
+            const text = String(query || "").trim();
+            if (!text) {
+                return;
+            }
+
+            queryInput.value = text;
+            searchBtn.disabled = true;
+            document.getElementById("resultMeta").textContent = "Searching...";
+            if (state.activeStream) {
+                state.activeStream.close();
+                state.activeStream = null;
+            }
+
+            try {
+                const streamUrl = `/api/query_stream?query=${encodeURIComponent(text)}`;
+                const stream = new EventSource(streamUrl);
+                state.activeStream = stream;
+
+                stream.addEventListener("progress", (event) => {
+                    try {
+                        const payload = JSON.parse(event.data || "{}");
+                        state.lastResults = Array.isArray(payload.results) ? payload.results : [];
+                        const phase = payload.phase || "search";
+                        const phaseIndex = payload.phase_index || 0;
+                        const phaseTotal = payload.phase_total || 0;
+                        document.getElementById("resultMeta").textContent =
+                            `${state.lastResults.length} results (ranked) | ${phase} (${phaseIndex}/${phaseTotal})`;
+                        renderResults();
+                    } catch {
+                        // ignore malformed progress chunk
+                    }
+                });
+
+                stream.addEventListener("done", async (event) => {
+                    try {
+                        const payload = JSON.parse(event.data || "{}");
+                        state.lastResults = Array.isArray(payload.results) ? payload.results : [];
+                        renderResults();
+                        document.getElementById("resultMeta").textContent =
+                            `${payload.count ?? state.lastResults.length} results (ranked)${payload.has_more ? " | more available" : ""}`;
+                    } finally {
+                        stream.close();
+                        if (state.activeStream === stream) {
+                            state.activeStream = null;
+                        }
+                        searchBtn.disabled = false;
+                        await refreshQueryPanels();
+                    }
+                });
+
+                stream.onerror = async () => {
+                    stream.close();
+                    if (state.activeStream === stream) {
+                        state.activeStream = null;
+                    }
+                    searchBtn.disabled = false;
+                    document.getElementById("resultMeta").textContent = "Search stream interrupted";
+                    await refreshQueryPanels().catch(() => {});
+                };
+            } catch (err) {
+                document.getElementById("results").innerHTML = `<div class="empty">Search failed: ${escapeHtml(err.message)}</div>`;
+                document.getElementById("resultMeta").textContent = "Search failed";
+                searchBtn.disabled = false;
+            }
+        }
+
+        async function initialize() {
+            searchBtn.addEventListener("click", () => runQuery(queryInput.value));
+            queryInput.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    runQuery(queryInput.value);
+                }
+            });
+            document.addEventListener("click", (event) => {
+                const target = event.target;
+                if (!(target instanceof HTMLElement)) {
+                    return;
+                }
+                if (target.classList.contains("query-action")) {
+                    const encoded = target.getAttribute("data-query") || "";
+                    runQuery(decodeURIComponent(encoded));
+                    return;
+                }
+                if (target.classList.contains("result-toggle")) {
+                    const textId = target.getAttribute("data-target");
+                    if (!textId) {
+                        return;
+                    }
+                    const textEl = document.getElementById(textId);
+                    if (!textEl) {
+                        return;
+                    }
+                    const expanded = !textEl.classList.contains("clamped");
+                    if (expanded) {
+                        textEl.classList.add("clamped");
+                        target.textContent = "Show more";
+                        target.setAttribute("aria-expanded", "false");
+                    } else {
+                        textEl.classList.remove("clamped");
+                        target.textContent = "Show less";
+                        target.setAttribute("aria-expanded", "true");
+                    }
+                }
+            });
+
+            try {
+                await Promise.all([refreshStatuses(), refreshQueryPanels()]);
+                renderResults();
+            } catch (err) {
+                document.getElementById("results").innerHTML = `<div class="empty">Failed to load query dashboard: ${escapeHtml(err.message)}</div>`;
+            }
+
+            setInterval(() => {
+                refreshStatuses().catch(() => {});
+            }, 8000);
+            setInterval(() => {
+                refreshQueryPanels().catch(() => {});
+            }, 15000);
+        }
+
+        initialize();
+    </script>
+</body>
+</html>

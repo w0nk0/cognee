@@ -305,6 +305,30 @@ class EndpointTester:
 
         self._add_result(name, passed, status_code, data, duration_ms=duration)
 
+    def test_query_insights(self):
+        """Test GET /api/query_insights"""
+        name = "GET /api/query_insights"
+        start = time.time()
+        status_code, data, error = self._make_request("GET", "/api/query_insights")
+        duration = (time.time() - start) * 1000
+
+        if error:
+            self._add_result(name, False, status_code, data, error, duration)
+            return
+
+        passed = status_code == 200 and isinstance(data, dict)
+        if passed:
+            totals = data.get("totals")
+            top_queries = data.get("top_queries")
+            recent_queries = data.get("recent_queries")
+            passed = (
+                isinstance(totals, dict)
+                and isinstance(top_queries, list)
+                and isinstance(recent_queries, list)
+            )
+
+        self._add_result(name, passed, status_code, data, duration_ms=duration)
+
     def test_central_nodes(self):
         """Test GET /api/central_nodes"""
         name = "GET /api/central_nodes"
@@ -318,6 +342,32 @@ class EndpointTester:
 
         # Returns a list of nodes
         passed = status_code == 200 and isinstance(data, list)
+
+        self._add_result(name, passed, status_code, data, duration_ms=duration)
+
+    def test_query_ui(self):
+        """Test GET /query (query-focused UI)"""
+        name = "GET /query"
+        start = time.time()
+        status_code, data, error = self._make_request("GET", "/query")
+        duration = (time.time() - start) * 1000
+
+        if error:
+            self._add_result(name, False, status_code, data, error, duration)
+            return
+
+        passed = status_code == 200 and isinstance(data, str)
+        if passed:
+            required_tokens = [
+                "Query Workbench",
+                'id="queryInput"',
+                'id="searchBtn"',
+                'id="results"',
+                'id="recentQueries"',
+                'id="topQueries"',
+                'id="centralNodes"',
+            ]
+            passed = all(token in data for token in required_tokens)
 
         self._add_result(name, passed, status_code, data, duration_ms=duration)
 
@@ -525,7 +575,9 @@ class EndpointTester:
         self.test_ingestion_details()
         self.test_activity_log()
         self.test_history()
+        self.test_query_insights()
         self.test_central_nodes()
+        self.test_query_ui()
 
         print("\n" + "-" * 40)
         print("ACTION ENDPOINTS (POST)")

@@ -105,17 +105,21 @@ def write_activity_log(event_type: str, message: str, file: str | None = None) -
 def write_cognify_status_from_ingest(stage: str, error: str | None = None) -> None:
     """Keep cognify status file aligned when cognify runs inside ingest pipeline."""
     try:
-        docs = _detect_lancedb_document_count()
-        docs_count = int(docs or 0)
+        counts = _detect_lancedb_graph_counts() or {
+            "documents": 0,
+            "chunks": 0,
+            "entities": 0,
+            "relationships": 0,
+        }
         payload = {
             "stage": stage,
             "timestamp": time.time(),
             "stats": {
-                "documents": docs_count,
-                "chunks": 0,
-                "entities": 0,
+                "documents": int(counts.get("documents", 0)),
+                "chunks": int(counts.get("chunks", 0)),
+                "entities": int(counts.get("entities", 0)),
                 "entity_types": 0,
-                "relationships": 0,
+                "relationships": int(counts.get("relationships", 0)),
                 "last_processed_file": (
                     "Last processed file unavailable (ingest-managed cognify)"
                 ),
@@ -150,6 +154,98 @@ def apply_lenient_summarization_model() -> None:
         logger.warning(f"Unable to apply lenient summarization model: {exc}")
 
 
+async def run_cognify_with_monitoring(
+    cognee_module,
+    *,
+    incremental: bool,
+    target_total_documents: int,
+    total_files: int,
+    processed_files: int,
+    failed_files: int,
+    skipped_files: int,
+    last_ingested_file: str,
+    mode: str,
+    changed_files: int,
+    last_changed_file: str | None,
+) -> str | None:
+    """Run cognify while streaming relationship/entity progress to status + logs."""
+
+    async def _invoke_cognify():
+        try:
+            await cognee_module.cognify(
+                datasets=DATASET_NAME,
+                incremental_loading=incremental,
+            )
+        except TypeError:
+            await cognee_module.cognify(datasets=DATASET_NAME)
+
+    task = asyncio.create_task(_invoke_cognify())
+    last_rel_logged = -1
+    last_entity_logged = ""
+    last_entity_probe_at = 0.0
+
+    while not task.done():
+        counts = _detect_lancedb_graph_counts() or {
+            "documents": 0,
+            "chunks": 0,
+            "entities": 0,
+            "relationships": 0,
+        }
+        documents = int(counts.get("documents", 0))
+        entities = int(counts.get("entities", 0))
+        relationships = int(counts.get("relationships", 0))
+        total_docs = max(1, int(target_total_documents or 1))
+        docs_percent = max(0, min(int((documents / total_docs) * 100), 100))
+        progress_est = min(99, docs_percent)
+
+        last_entity = None
+        now = time.time()
+        if entities > 0 and (now - last_entity_probe_at) >= 6:
+            last_entity = _detect_last_entity_name()
+            last_entity_probe_at = now
+        if not last_entity:
+            last_entity = last_entity_logged or None
+
+        status_text = (
+            f"{documents} documents processed ({docs_percent}%) • "
+            f"{entities} entities • {relationships} relationships"
+        )
+        write_ingest_status(
+            running=True,
+            stage="cognify",
+            status=status_text,
+            total_files=total_docs,
+            processed_files=min(documents, total_docs),
+            failed_files=failed_files,
+            skipped_files=skipped_files,
+            current_file=None,
+            last_ingested_file=last_ingested_file,
+            mode=mode,
+            changed_files=changed_files,
+            last_changed_file=last_changed_file,
+            progress_percent_override=progress_est,
+            last_extracted_entity=last_entity,
+        )
+
+        if relationships > last_rel_logged:
+            write_activity_log(
+                "cognify_progress",
+                f"Relationships extracted: {relationships} (entities: {entities})",
+            )
+            last_rel_logged = relationships
+
+        if last_entity and last_entity != last_entity_logged:
+            write_activity_log(
+                "cognify_entity", f"Last extracted entity: {last_entity}"
+            )
+            last_entity_logged = last_entity
+
+        await asyncio.sleep(2)
+
+    await task
+    return last_entity_logged or None
+
+
 def write_ingest_status(
     *,
     running: bool,
@@ -164,6 +260,8 @@ def write_ingest_status(
     mode: str = "full",
     changed_files: int = 0,
     last_changed_file: str | None = None,
+    progress_percent_override: int | None = None,
+    last_extracted_entity: str | None = None,
 ) -> None:
     """Write machine-readable ingest status for UI/API polling."""
     progress_pct = (
@@ -171,6 +269,8 @@ def write_ingest_status(
         if total_files and processed_files <= total_files
         else 0
     )
+    if progress_percent_override is not None:
+        progress_pct = max(0, min(int(progress_percent_override), 100))
     payload = {
         "running": running,
         "stage": stage,
@@ -192,6 +292,7 @@ def write_ingest_status(
         "mode": mode,
         "changed_files": changed_files,
         "last_changed_file": last_changed_file,
+        "last_extracted_entity": last_extracted_entity,
         "config": _ingest_config_vars(),
         "updated_at": datetime.now().isoformat(),
     }
@@ -436,6 +537,13 @@ def _read_payload_cache(sha256_digest: str) -> str | None:
 
 
 def _detect_lancedb_document_count() -> int | None:
+    counts = _detect_lancedb_graph_counts()
+    if counts is None:
+        return None
+    return int(counts.get("documents", 0))
+
+
+def _detect_lancedb_graph_counts() -> dict[str, int] | None:
     try:
         import lancedb
 
@@ -457,15 +565,118 @@ def _detect_lancedb_document_count() -> int | None:
         if not candidates:
             return None
 
-        db_path = sorted(candidates)[-1]
-        db = lancedb.connect(str(db_path))
-        try:
-            tables = os.listdir(db_path)
-            if "TextDocument_name.lance" not in tables:
-                return 0
-            return int(db.open_table("TextDocument_name").count_rows())
-        finally:
-            del db
+        best_counts: dict[str, int] | None = None
+        for db_path in sorted(candidates):
+            db = lancedb.connect(str(db_path))
+            try:
+                tables = os.listdir(db_path)
+                local = {
+                    "documents": 0,
+                    "chunks": 0,
+                    "entities": 0,
+                    "relationships": 0,
+                }
+                if "TextDocument_name.lance" in tables:
+                    local["documents"] = int(
+                        db.open_table("TextDocument_name").count_rows()
+                    )
+                if "DocumentChunk_text.lance" in tables:
+                    local["chunks"] = int(
+                        db.open_table("DocumentChunk_text").count_rows()
+                    )
+                if "Entity_name.lance" in tables:
+                    local["entities"] = int(db.open_table("Entity_name").count_rows())
+                if "EdgeType_relationship_name.lance" in tables:
+                    local["relationships"] = int(
+                        db.open_table("EdgeType_relationship_name").count_rows()
+                    )
+
+                if (
+                    best_counts is None
+                    or local["documents"] > best_counts["documents"]
+                    or (
+                        local["documents"] == best_counts["documents"]
+                        and local["relationships"] > best_counts["relationships"]
+                    )
+                ):
+                    best_counts = local
+            finally:
+                del db
+
+        return (
+            best_counts
+            if best_counts is not None
+            else {
+                "documents": 0,
+                "chunks": 0,
+                "entities": 0,
+                "relationships": 0,
+            }
+        )
+    except Exception:
+        return None
+
+
+def _extract_entity_name_from_payload(payload) -> str | None:
+    try:
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+    except Exception:
+        return None
+
+    if isinstance(payload, dict):
+        for key in ("name", "title", "label"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def _detect_last_entity_name() -> str | None:
+    try:
+        import lancedb
+
+        candidates: list[Path] = []
+        for lib_dir in (BASE_DIR / ".venv" / "lib", BASE_DIR / ".venv" / "lib64"):
+            if not lib_dir.exists():
+                continue
+            for site_pkg in lib_dir.glob("python*/site-packages"):
+                candidate = (
+                    site_pkg
+                    / "cognee"
+                    / ".cognee_system"
+                    / "databases"
+                    / "cognee.lancedb"
+                )
+                if candidate.exists():
+                    candidates.append(candidate)
+
+        best_name = None
+        best_entities = -1
+        for db_path in sorted(candidates):
+            db = lancedb.connect(str(db_path))
+            try:
+                tables = os.listdir(db_path)
+                if "Entity_name.lance" not in tables:
+                    continue
+                table = db.open_table("Entity_name")
+                entities = int(table.count_rows())
+                if entities <= 0 or entities < best_entities:
+                    continue
+
+                # LanceDB python API doesn't expose tail read directly; use last row from dataframe.
+                df = table.to_pandas()
+                if len(df) == 0:
+                    continue
+                payload = df.iloc[-1].get("payload")
+                candidate_name = _extract_entity_name_from_payload(payload)
+                if candidate_name:
+                    best_entities = entities
+                    best_name = candidate_name
+            finally:
+                del db
+
+        return best_name
     except Exception:
         return None
 
@@ -967,9 +1178,22 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             changed_files=0,
         )
         write_cognify_status_from_ingest("Running (ingest pipeline)")
+        cognify_last_entity: str | None = None
         try:
             clear_in_progress_pipeline_runs()
-            await cognee.cognify(datasets=DATASET_NAME, incremental_loading=True)
+            cognify_last_entity = await run_cognify_with_monitoring(
+                cognee,
+                incremental=True,
+                target_total_documents=max(1, len(current_signatures)),
+                total_files=1,
+                processed_files=1,
+                failed_files=0,
+                skipped_files=0,
+                last_ingested_file=last_ingested_file,
+                mode=mode,
+                changed_files=0,
+                last_changed_file=last_changed_file,
+            )
             write_cognify_status_from_ingest("Completed")
             write_ingest_status(
                 running=False,
@@ -982,6 +1206,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 last_ingested_file=last_ingested_file,
                 mode=mode,
                 changed_files=0,
+                last_extracted_entity=cognify_last_entity,
             )
             write_activity_log(
                 "ingest_complete",
@@ -1009,6 +1234,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 last_ingested_file=last_ingested_file,
                 mode=mode,
                 changed_files=0,
+                last_extracted_entity=cognify_last_entity,
             )
             maybe_flush_failure_cache(force=True)
             return False
@@ -1294,18 +1520,26 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             f"[yellow]Lock removed before cognify: {_cognify_lock_result['message']}"
         )
 
+    cognify_last_entity: str | None = None
+
     with console.status(
         "[bold green]Processing (this can take several minutes)...[/bold green]"
     ):
         try:
-            try:
-                clear_in_progress_pipeline_runs()
-                await cognee.cognify(
-                    datasets=DATASET_NAME,
-                    incremental_loading=incremental,
-                )
-            except TypeError:
-                await cognee.cognify(datasets=DATASET_NAME)
+            clear_in_progress_pipeline_runs()
+            cognify_last_entity = await run_cognify_with_monitoring(
+                cognee,
+                incremental=incremental,
+                target_total_documents=max(1, len(current_signatures)),
+                total_files=max(1, len(notes)),
+                processed_files=added_count + failed_count,
+                failed_files=failed_count,
+                skipped_files=skipped_count,
+                last_ingested_file=last_ingested_file,
+                mode=mode,
+                changed_files=len(notes) if incremental else 0,
+                last_changed_file=last_changed_file,
+            )
 
             cognify_time = time.time() - cognify_start
             write_cognify_status_from_ingest("Completed")
@@ -1330,6 +1564,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 mode=mode,
                 changed_files=len(notes) if incremental else 0,
                 last_changed_file=last_changed_file,
+                last_extracted_entity=cognify_last_entity,
             )
             console.print(f"  [red]✗ Error: {e}[/red]")
             maybe_flush_failure_cache(force=True)
@@ -1371,6 +1606,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
         mode=mode,
         changed_files=len(notes) if incremental else 0,
         last_changed_file=last_changed_file,
+        last_extracted_entity=cognify_last_entity,
     )
 
     maybe_flush_failure_cache(force=True)

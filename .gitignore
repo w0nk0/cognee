@@ -15,6 +15,8 @@ logs/
 activity_log.jsonl
 ingest_status.json
 ingest_manifest.json
+ingest_failure_cache.json
+ingest_cache/
 cognify_status.json
 cognify_checkpoint.json
 graph_data.json
@@ -29,3 +31,5 @@ server_current.log
 
 # Local data exports
 data/
+backups/
+old/

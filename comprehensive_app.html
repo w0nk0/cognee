@@ -134,6 +134,32 @@
             letter-spacing: 0.5px;
         }
 
+        .header-links {
+            margin-top: 10px;
+            display: inline-flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .query-nav-btn {
+            display: inline-block;
+            text-decoration: none;
+            color: #ffffff;
+            background: linear-gradient(135deg, var(--accent-cyan), #19b9d6);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+            padding: 8px 14px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .query-nav-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 0 16px rgba(0, 229, 255, 0.4);
+        }
+
         .sidebar {
             background: var(--bg-card);
             backdrop-filter: blur(20px);
@@ -466,6 +492,29 @@
 
         }
 
+        .runtime-config-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .runtime-config-input {
+            flex: 1;
+            min-width: 0;
+            padding: 9px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            font-size: 0.85rem;
+        }
+
+        .runtime-config-btn {
+            flex: 0 0 auto;
+            padding: 9px 10px;
+            min-width: 120px;
+        }
+
         .control-buttons {
             display: flex;
             flex-wrap: wrap;
@@ -570,11 +619,11 @@
         }
 
         .ticker-pulse {
-            width: 8px;
-            height: 8px;
+            width: 12px;
+            height: 2px;
             background: var(--accent-green);
-            border-radius: 50%;
-            animation: pulse 1.5s infinite;
+            border-radius: 0;
+            animation: none;
         }
 
         .ticker-container {
@@ -583,6 +632,7 @@
             display: flex;
             flex-direction: column;
             gap: 6px;
+            scroll-behavior: auto;
         }
 
         .ticker-event {
@@ -594,7 +644,7 @@
             border-radius: 8px;
             border-left: 3px solid var(--accent-cyan);
             font-size: 0.85rem;
-            animation: slideIn 0.3s ease-out;
+            animation: none;
             transition: all 0.2s ease;
         }
 
@@ -1468,7 +1518,8 @@
         #detail-last-changed-file,
         #detail-last-ingested-file,
         #detail-last-processed-file,
-        #detail-current-file {
+        #detail-current-file,
+        #detail-last-entity {
             display: block;
             white-space: nowrap;
             overflow: hidden;
@@ -1647,6 +1698,9 @@
             <div class="header-content">
                 <h1>Knowledge Graph Application</h1>
                 <p class="subtitle">Ingestion, Cognify, and Search in one beautiful interface</p>
+                <div class="header-links">
+                    <a class="query-nav-btn" href="/query">Open Query Workbench</a>
+                </div>
             </div>
         </div>
 
@@ -1662,6 +1716,7 @@
                                 <div class="details-row"><strong>Mode:</strong> <span id="detail-mode">full</span></div>
                                 <div class="details-row"><strong>Counts:</strong> <span id="detail-counts">0 / 0 processed (0 failed)</span></div>
                                 <div class="details-row"><strong>Current File:</strong> <span id="detail-current-file">N/A</span></div>
+                                <div class="details-row"><strong>Last Entity:</strong> <span id="detail-last-entity">N/A</span></div>
                             </div>
 
                             <div class="ingest-progress-wrapper">
@@ -1708,6 +1763,11 @@
             <div class="section-title">System Status</div>
             
             <div class="control-section">
+                <div class="runtime-config-row">
+                    <input id="vaultPathInput" class="runtime-config-input" type="text" placeholder="Document root path (OBSIDIAN_VAULT_PATH)">
+                    <button class="control-btn runtime-config-btn" onclick="saveVaultPath()">Set Root</button>
+                </div>
+
                 <div class="status-item">
                     <div class="status-label">Ingestion</div>
                     <div id="ingest-status" class="status-value">Idle</div>
@@ -1862,11 +1922,27 @@
         let searchTimeout = null;
         let currentQuery = '';
         let statusUpdateInterval = null;
-        let activityLogInterval = null;
+        let activityTickerTimer = null;
+        let activityTickerRunning = false;
+        let activityTickerPrimed = false;
+        let activityFetchInFlight = false;
+        let lastActivityEventKey = null;
+        let activityRecentBurstTimestamps = [];
+        let tickerScrollInterval = null;
+        let tickerHovered = false;
+        let tickerWrapPauseUntil = 0;
+        let tickerWrapPending = false;
         let lastActivityTimestamp = null;
         let lastIngestSample = null;
         let ingestRateEwma = null;
         const ETA_SMOOTHING_ALPHA = 0.25;
+        const ACTIVITY_WINDOW_MS = 10000;
+        const ACTIVITY_FASTEST_MS = 250;
+        const ACTIVITY_FAST_MS = 500;
+        const ACTIVITY_NORMAL_MS = 1000;
+        const ACTIVITY_IDLE_MS = 2000;
+        const TICKER_SCROLL_INTERVAL_MS = 30;
+        const TICKER_WRAP_PAUSE_MS = 3000;
 
         function formatEta(seconds) {
             if (!Number.isFinite(seconds) || seconds <= 0) {
@@ -1906,45 +1982,216 @@
             }, 2000);
         }
 
+        function pruneActivityBurstWindow(nowMs = Date.now()) {
+            activityRecentBurstTimestamps = activityRecentBurstTimestamps.filter(ts => (nowMs - ts) <= ACTIVITY_WINDOW_MS);
+        }
+
+        function registerActivityBurst(count) {
+            if (count <= 0) {
+                return;
+            }
+            const nowMs = Date.now();
+            for (let i = 0; i < count; i += 1) {
+                activityRecentBurstTimestamps.push(nowMs);
+            }
+            pruneActivityBurstWindow(nowMs);
+        }
+
+        function computeActivityPollInterval() {
+            pruneActivityBurstWindow();
+            const burstCount = activityRecentBurstTimestamps.length;
+            if (burstCount >= 14) {
+                return ACTIVITY_FASTEST_MS;
+            }
+            if (burstCount >= 6) {
+                return ACTIVITY_FAST_MS;
+            }
+            if (burstCount >= 2) {
+                return ACTIVITY_NORMAL_MS;
+            }
+            return ACTIVITY_IDLE_MS;
+        }
+
+        function computeTickerScrollStep() {
+            pruneActivityBurstWindow();
+            const burstCount = activityRecentBurstTimestamps.length;
+            if (burstCount >= 14) {
+                return 9;
+            }
+            if (burstCount >= 8) {
+                return 6;
+            }
+            if (burstCount >= 3) {
+                return 3;
+            }
+            return 1;
+        }
+
+        function scheduleNextTickerPoll(delayMs) {
+            if (!activityTickerRunning) {
+                return;
+            }
+            if (activityTickerTimer) {
+                clearTimeout(activityTickerTimer);
+            }
+            activityTickerTimer = setTimeout(runActivityTickerPoll, delayMs);
+        }
+
+        async function runActivityTickerPoll() {
+            if (!activityTickerRunning) {
+                return;
+            }
+            const newCount = await loadActivityLog();
+            if (newCount > 0 && activityTickerPrimed) {
+                registerActivityBurst(newCount);
+            }
+            activityTickerPrimed = true;
+            scheduleNextTickerPoll(computeActivityPollInterval());
+        }
+
+        function startTickerAutoScroll() {
+            if (tickerScrollInterval) {
+                clearInterval(tickerScrollInterval);
+            }
+            const container = document.getElementById('ticker-container');
+            if (!container) {
+                return;
+            }
+            if (!container.dataset.scrollHandlersBound) {
+                container.addEventListener('mouseenter', () => {
+                    tickerHovered = true;
+                });
+                container.addEventListener('mouseleave', () => {
+                    tickerHovered = false;
+                });
+                container.dataset.scrollHandlersBound = '1';
+            }
+
+            tickerScrollInterval = setInterval(() => {
+                if (tickerHovered) {
+                    return;
+                }
+                if (container.scrollHeight <= container.clientHeight + 2) {
+                    tickerWrapPending = false;
+                    tickerWrapPauseUntil = 0;
+                    return;
+                }
+
+                const now = Date.now();
+                if (tickerWrapPending) {
+                    if (now >= tickerWrapPauseUntil) {
+                        container.scrollTop = 0;
+                        tickerWrapPending = false;
+                        tickerWrapPauseUntil = 0;
+                    }
+                    return;
+                }
+
+                const nextTop = container.scrollTop + computeTickerScrollStep();
+                if (nextTop + container.clientHeight >= container.scrollHeight - 1) {
+                    tickerWrapPending = true;
+                    tickerWrapPauseUntil = now + TICKER_WRAP_PAUSE_MS;
+                    return;
+                }
+                container.scrollTop = nextTop;
+            }, TICKER_SCROLL_INTERVAL_MS);
+        }
+
+        function stopTickerAutoScroll() {
+            if (tickerScrollInterval) {
+                clearInterval(tickerScrollInterval);
+                tickerScrollInterval = null;
+            }
+            tickerWrapPending = false;
+            tickerWrapPauseUntil = 0;
+        }
+
         function startActivityTicker() {
-            loadActivityLog();
-            activityLogInterval = setInterval(() => {
-                loadActivityLog();
-            }, 1000);
+            activityTickerRunning = true;
+            activityTickerPrimed = false;
+            activityRecentBurstTimestamps = [];
+            runActivityTickerPoll();
+            startTickerAutoScroll();
         }
 
         function stopActivityTicker() {
-            if (activityLogInterval) {
-                clearInterval(activityLogInterval);
-                activityLogInterval = null;
+            activityTickerRunning = false;
+            if (activityTickerTimer) {
+                clearTimeout(activityTickerTimer);
+                activityTickerTimer = null;
             }
+            stopTickerAutoScroll();
         }
 
         async function loadActivityLog() {
+            if (activityFetchInFlight) {
+                return 0;
+            }
+            activityFetchInFlight = true;
             try {
                 const response = await fetch('/api/activity_log');
                 const data = await response.json();
                 const events = data.events || [];
 
                 if (events.length === 0) {
-                    return;
+                    return 0;
+                }
+
+                const latestEvent = events[0];
+                const latestEventKey = `${latestEvent.timestamp || ''}|${latestEvent.type || ''}|${latestEvent.message || ''}|${latestEvent.file || ''}`;
+
+                let newEventCount = 0;
+                if (!lastActivityEventKey) {
+                    newEventCount = events.length;
+                } else {
+                    for (const event of events) {
+                        const eventKey = `${event.timestamp || ''}|${event.type || ''}|${event.message || ''}|${event.file || ''}`;
+                        if (eventKey === lastActivityEventKey) {
+                            break;
+                        }
+                        newEventCount += 1;
+                    }
                 }
 
                 // Check if we have new events
-                const latestEvent = events[0];
                 if (lastActivityTimestamp === latestEvent.timestamp) {
-                    return;
+                    return 0;
                 }
                 lastActivityTimestamp = latestEvent.timestamp;
+                lastActivityEventKey = latestEventKey;
 
                 const container = document.getElementById('ticker-container');
-                const eventsHTML = events.slice(0, 20).map(event => formatActivityEvent(event)).join('');
-                container.innerHTML = eventsHTML;
+                const previousScrollTop = container.scrollTop;
+                const nowMs = Date.now();
+                const tenMinutesMs = 10 * 60 * 1000;
 
-                // Auto-scroll to top (newest events)
-                container.scrollTop = 0;
+                let filteredEvents = events;
+                if (events.length > 5) {
+                    filteredEvents = events.filter(event => {
+                        const ts = event.timestamp ? Date.parse(event.timestamp) : NaN;
+                        if (Number.isNaN(ts)) {
+                            return true;
+                        }
+                        return (nowMs - ts) <= tenMinutesMs;
+                    });
+
+                    if (filteredEvents.length < 5) {
+                        filteredEvents = events.slice(0, 5);
+                    }
+                }
+
+                // API returns newest-first; reverse so ticker scroll runs past -> present.
+                const displayEvents = [...filteredEvents.slice(0, 20)].reverse();
+                const eventsHTML = displayEvents.map(event => formatActivityEvent(event)).join('');
+                container.innerHTML = eventsHTML;
+                const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+                container.scrollTop = Math.min(previousScrollTop, maxScrollTop);
+                return newEventCount;
             } catch (error) {
                 console.error('Error loading activity log:', error);
+                return 0;
+            } finally {
+                activityFetchInFlight = false;
             }
         }
 
@@ -2216,6 +2463,13 @@
                 processedEl.textContent = lastProcessed;
                 processedEl.title = lastProcessed;
 
+                const lastEntity = details.last_extracted_entity || 'N/A';
+                const entityEl = document.getElementById('detail-last-entity');
+                if (entityEl) {
+                    entityEl.textContent = lastEntity;
+                    entityEl.title = lastEntity;
+                }
+
                 const config = details.config || {};
                 const keys = ['OBSIDIAN_VAULT_PATH', 'COGNEE_DATASET', 'LLM_ENDPOINT', 'EMBEDDING_ENDPOINT'];
                 const configRows = keys.map((key) => {
@@ -2225,6 +2479,55 @@
                 document.querySelector('#detail-config-table tbody').innerHTML = configRows;
             } catch (error) {
                 console.error('Error loading ingestion details:', error);
+            }
+        }
+
+        async function loadRuntimeConfig() {
+            try {
+                const response = await fetch('/api/runtime_config');
+                const config = await response.json();
+                const vaultInput = document.getElementById('vaultPathInput');
+                if (vaultInput) {
+                    vaultInput.value = config.vault_path || '';
+                }
+            } catch (error) {
+                console.error('Error loading runtime config:', error);
+            }
+        }
+
+        async function saveVaultPath() {
+            const vaultInput = document.getElementById('vaultPathInput');
+            const value = vaultInput ? vaultInput.value.trim() : '';
+
+            if (!value) {
+                showError('Vault path cannot be empty');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/runtime_config', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ vault_path: value })
+                });
+
+                const payload = await response.json();
+                if (!response.ok || !payload.ok) {
+                    showError(payload.error || 'Failed to update vault path');
+                    return;
+                }
+
+                if (vaultInput && payload.config && payload.config.vault_path) {
+                    vaultInput.value = payload.config.vault_path;
+                }
+
+                showMessage('Document root updated. Next ingestion run will use the new path.');
+                loadIngestionDetails();
+            } catch (error) {
+                showError('Error updating vault path');
+                console.error('Vault path update error:', error);
             }
         }
 
@@ -2608,6 +2911,7 @@
         document.addEventListener('DOMContentLoaded', function() {
             startStatusUpdate();
             startActivityTicker();
+            loadRuntimeConfig();
             loadStats();
             loadCentralNodes();
             loadHistory();
@@ -2624,6 +2928,12 @@
         document.getElementById('searchInput').addEventListener('keypress', function(e) {
             if (e.key === 'Enter') {
                 executeSearch();
+            }
+        });
+
+        document.getElementById('vaultPathInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                saveVaultPath();
             }
         });
     </script>

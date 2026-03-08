@@ -68,6 +68,21 @@ class LauncherState:
 
 
 STATE = LauncherState()
+_last_sigterm_at: float | None = None
+
+
+def _jobs_active() -> bool:
+    try:
+        ingest_running = bool(comprehensive_app.get_ingest_details().get("running"))
+    except Exception:
+        ingest_running = False
+
+    try:
+        cognify_running = bool(comprehensive_app.get_cognify_status().get("running"))
+    except Exception:
+        cognify_running = False
+
+    return ingest_running or cognify_running
 
 
 def cleanup() -> None:
@@ -81,7 +96,19 @@ def cleanup() -> None:
 
 
 def _handle_signal(signum, frame):
+    global _last_sigterm_at
     del frame
+
+    if signum == signal.SIGTERM and _jobs_active():
+        now = time.time()
+        if _last_sigterm_at is None or (now - _last_sigterm_at) > 10:
+            _last_sigterm_at = now
+            print(
+                "\nReceived SIGTERM while ingest/cognify is active; ignoring once to protect long-running jobs. "
+                "Send SIGTERM again within 10s to force shutdown."
+            )
+            return
+
     print(f"\nReceived signal {signum}. Shutting down...")
     raise KeyboardInterrupt
 
@@ -114,6 +141,11 @@ def main() -> int:
     parser.add_argument("--app-port", type=int, default=5000)
     parser.add_argument("--fallback-port", type=int, default=8088)
     parser.add_argument("--open-browser", action="store_true")
+    parser.add_argument(
+        "--http-request-logs",
+        action="store_true",
+        help="Enable per-request HTTP logging for the GUI server",
+    )
     parser.add_argument("--llama-wait-seconds", type=int, default=45)
     args = parser.parse_args()
 
@@ -150,6 +182,7 @@ def main() -> int:
             port=app_port,
             open_browser=args.open_browser,
             fallback_port=None,
+            request_logs=args.http_request_logs,
         )
         return 0
     except KeyboardInterrupt:
