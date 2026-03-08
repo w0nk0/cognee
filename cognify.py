@@ -32,6 +32,7 @@ import time
 import traceback
 from typing import Any
 from datetime import datetime
+from pydantic import BaseModel
 
 from runtime_env import get_runtime_settings, load_project_env
 from database_manager import ensure_kuzu_unlocked
@@ -108,6 +109,24 @@ def write_checkpoint(data_items_processed):
     }
     with open(CHECKPOINT_FILE, "w") as f:
         json.dump(checkpoint, f)
+
+
+def apply_lenient_summarization_model() -> None:
+    """Reduce hard-failures when local LLM emits empty JSON objects."""
+
+    class LenientSummarizedContent(BaseModel):
+        summary: str = ""
+        description: str = ""
+
+    try:
+        from cognee.modules.cognify.config import get_cognify_config
+
+        config = get_cognify_config()
+        config.summarization_model = LenientSummarizedContent
+    except Exception as exc:
+        write_activity_log(
+            "warning", f"Unable to apply lenient summarization model: {exc}"
+        )
 
 
 def get_lance_stats():
@@ -253,6 +272,8 @@ async def cognify_main():
 
     import cognee
 
+    apply_lenient_summarization_model()
+
     pre_stats: dict[str, Any] = get_lance_stats()
     if pre_stats.get("documents", 0) == 0:
         pre_stats["error"] = "No ingested documents found for cognify"
@@ -286,9 +307,10 @@ async def cognify_main():
 
     try:
         write_activity_log(
-            "cognify_stage", "Processing documents and extracting entities"
+            "cognify_stage",
+            "Processing documents and extracting entities (incremental/hash-aware)",
         )
-        await cognee.cognify(datasets=DATASET_NAME, incremental_loading=False)
+        await cognee.cognify(datasets=DATASET_NAME, incremental_loading=True)
 
         # Success - clear checkpoint
         if CHECKPOINT_FILE.exists():

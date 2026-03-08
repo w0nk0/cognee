@@ -24,11 +24,14 @@ register_lock_cleanup()
 
 import asyncio
 import argparse
+import hashlib
 import json
 import os
+import sqlite3
 import time
 import logging
 from datetime import datetime
+from pydantic import BaseModel
 
 from runtime_env import get_runtime_settings, load_project_env
 
@@ -75,7 +78,10 @@ VAULT_PATH = RUNTIME["vault_path"]
 DATASET_NAME = RUNTIME["dataset_name"]
 INGEST_STATUS_FILE = BASE_DIR / "ingest_status.json"
 INGEST_MANIFEST_FILE = BASE_DIR / "ingest_manifest.json"
+INGEST_FAILURE_CACHE_FILE = BASE_DIR / "ingest_failure_cache.json"
+COGNIFY_STATUS_FILE = BASE_DIR / "cognify_status.json"
 ACTIVITY_LOG_FILE = BASE_DIR / "activity_log.jsonl"
+INGEST_CACHE_DIR = BASE_DIR / "ingest_cache"
 STVERSION_TOKEN = ".stversion"
 
 
@@ -94,6 +100,54 @@ def write_activity_log(event_type: str, message: str, file: str | None = None) -
             os.fsync(f.fileno())
     except Exception as e:
         logger.warning(f"Failed to write activity log: {e}")
+
+
+def write_cognify_status_from_ingest(stage: str, error: str | None = None) -> None:
+    """Keep cognify status file aligned when cognify runs inside ingest pipeline."""
+    try:
+        docs = _detect_lancedb_document_count()
+        docs_count = int(docs or 0)
+        payload = {
+            "stage": stage,
+            "timestamp": time.time(),
+            "stats": {
+                "documents": docs_count,
+                "chunks": 0,
+                "entities": 0,
+                "entity_types": 0,
+                "relationships": 0,
+                "last_processed_file": (
+                    "Last processed file unavailable (ingest-managed cognify)"
+                ),
+            },
+            "interrupted": False,
+        }
+        if error:
+            payload["stats"]["error"] = error
+        tmp_path = COGNIFY_STATUS_FILE.with_suffix(".json.tmp")
+        with open(tmp_path, "w") as f:
+            json.dump(payload, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, COGNIFY_STATUS_FILE)
+    except Exception as exc:
+        logger.warning(f"Failed to update cognify status snapshot from ingest: {exc}")
+
+
+def apply_lenient_summarization_model() -> None:
+    """Reduce hard-failures when local LLM emits empty JSON objects."""
+
+    class LenientSummarizedContent(BaseModel):
+        summary: str = ""
+        description: str = ""
+
+    try:
+        from cognee.modules.cognify.config import get_cognify_config
+
+        config = get_cognify_config()
+        config.summarization_model = LenientSummarizedContent
+    except Exception as exc:
+        logger.warning(f"Unable to apply lenient summarization model: {exc}")
 
 
 def write_ingest_status(
@@ -207,12 +261,25 @@ def _is_stversion_path(path: Path) -> bool:
     return STVERSION_TOKEN in path_str.lower()
 
 
-def _note_signature(path: Path) -> dict[str, int]:
+def _note_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _note_signature(path: Path, include_hash: bool = False) -> dict[str, int | str]:
     stat = path.stat()
-    return {
+    signature: dict[str, int | str] = {
         "mtime_ns": int(stat.st_mtime_ns),
         "size": int(stat.st_size),
     }
+    if include_hash:
+        signature["sha256"] = _note_hash(path)
+    return signature
 
 
 def _load_markdown_text(path: Path) -> tuple[str | None, str | None]:
@@ -241,7 +308,7 @@ def _load_markdown_text(path: Path) -> tuple[str | None, str | None]:
     return None, "File could not be decoded as text"
 
 
-def load_manifest() -> dict[str, dict[str, int]]:
+def load_manifest() -> dict[str, dict[str, int | str]]:
     if not INGEST_MANIFEST_FILE.exists():
         return {}
 
@@ -260,24 +327,254 @@ def load_manifest() -> dict[str, dict[str, int]]:
     return {}
 
 
-def save_manifest(manifest: dict[str, dict[str, int]]) -> None:
+def save_manifest(manifest: dict[str, dict[str, int | str]]) -> None:
     tmp_path = INGEST_MANIFEST_FILE.with_suffix(".json.tmp")
     with open(tmp_path, "w") as f:
         json.dump(manifest, f)
     os.replace(tmp_path, INGEST_MANIFEST_FILE)
 
 
+def load_failure_cache() -> dict[str, dict[str, int | str]]:
+    if not INGEST_FAILURE_CACHE_FILE.exists():
+        return {}
+
+    try:
+        with open(INGEST_FAILURE_CACHE_FILE, "r") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {
+                str(key): value
+                for key, value in data.items()
+                if isinstance(value, dict)
+            }
+    except Exception as exc:
+        logger.warning(f"Failed reading failure cache, starting fresh: {exc}")
+
+    return {}
+
+
+def save_failure_cache(cache: dict[str, dict[str, int | str]]) -> None:
+    tmp_path = INGEST_FAILURE_CACHE_FILE.with_suffix(".json.tmp")
+    with open(tmp_path, "w") as f:
+        json.dump(cache, f)
+    os.replace(tmp_path, INGEST_FAILURE_CACHE_FILE)
+
+
+def _is_cached_failure_unchanged(
+    failure_entry: dict[str, int | str] | None,
+    signature: dict[str, int | str],
+) -> bool:
+    if not failure_entry:
+        return False
+    if _signature_str(failure_entry, "sha256") and _signature_str(signature, "sha256"):
+        return _signature_str(failure_entry, "sha256") == _signature_str(
+            signature, "sha256"
+        )
+    return _signature_int(failure_entry, "size") == _signature_int(signature, "size")
+
+
+def _signature_str(signature: dict[str, int | str], key: str) -> str:
+    value = signature.get(key)
+    return str(value) if value is not None else ""
+
+
+def _signature_int(signature: dict[str, int | str], key: str) -> int:
+    value = signature.get(key)
+    try:
+        return int(value) if value is not None else 0
+    except Exception:
+        return 0
+
+
+def _has_content_changed(
+    previous: dict[str, int | str] | None,
+    current: dict[str, int | str],
+) -> bool:
+    if not previous:
+        return True
+
+    previous_hash = _signature_str(previous, "sha256")
+    current_hash = _signature_str(current, "sha256")
+    if previous_hash and current_hash:
+        return previous_hash != current_hash
+
+    return _signature_int(previous, "size") != _signature_int(current, "size")
+
+
+def _cache_payload_path(sha256_digest: str) -> Path:
+    safe_hash = sha256_digest.strip().lower()
+    return INGEST_CACHE_DIR / f"{safe_hash}.txt"
+
+
+def _ensure_cache_dir() -> None:
+    INGEST_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _write_payload_cache(sha256_digest: str, payload: str) -> None:
+    if not sha256_digest:
+        return
+    _ensure_cache_dir()
+    cache_path = _cache_payload_path(sha256_digest)
+    if cache_path.exists():
+        return
+    tmp_path = cache_path.with_suffix(".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(payload)
+    os.replace(tmp_path, cache_path)
+
+
+def _read_payload_cache(sha256_digest: str) -> str | None:
+    if not sha256_digest:
+        return None
+    cache_path = _cache_payload_path(sha256_digest)
+    if not cache_path.exists():
+        return None
+    try:
+        return cache_path.read_text(encoding="utf-8")
+    except Exception:
+        return None
+
+
+def _detect_lancedb_document_count() -> int | None:
+    try:
+        import lancedb
+
+        candidates: list[Path] = []
+        for lib_dir in (BASE_DIR / ".venv" / "lib", BASE_DIR / ".venv" / "lib64"):
+            if not lib_dir.exists():
+                continue
+            for site_pkg in lib_dir.glob("python*/site-packages"):
+                candidate = (
+                    site_pkg
+                    / "cognee"
+                    / ".cognee_system"
+                    / "databases"
+                    / "cognee.lancedb"
+                )
+                if candidate.exists():
+                    candidates.append(candidate)
+
+        if not candidates:
+            return None
+
+        db_path = sorted(candidates)[-1]
+        db = lancedb.connect(str(db_path))
+        try:
+            tables = os.listdir(db_path)
+            if "TextDocument_name.lance" not in tables:
+                return 0
+            return int(db.open_table("TextDocument_name").count_rows())
+        finally:
+            del db
+    except Exception:
+        return None
+
+
+def _detect_relational_db_path() -> Path | None:
+    for lib_dir in (BASE_DIR / ".venv" / "lib", BASE_DIR / ".venv" / "lib64"):
+        if not lib_dir.exists():
+            continue
+        for site_pkg in sorted(lib_dir.glob("python*/site-packages"), reverse=True):
+            for candidate_name in ("cognee_db", "cognee_db.sqlite"):
+                candidate = (
+                    site_pkg
+                    / "cognee"
+                    / ".cognee_system"
+                    / "databases"
+                    / candidate_name
+                )
+                if candidate.exists() and candidate.stat().st_size > 0:
+                    return candidate
+    return None
+
+
+def sanitize_pipeline_runs_table() -> int:
+    """Remove malformed pipeline_run rows that break UUID decoding."""
+    db_path = _detect_relational_db_path()
+    if not db_path:
+        return 0
+
+    removed = 0
+    try:
+        conn = sqlite3.connect(str(db_path))
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='pipeline_runs'"
+        )
+        if not cur.fetchone():
+            conn.close()
+            return 0
+
+        cur.execute(
+            "DELETE FROM pipeline_runs "
+            "WHERE typeof(id) != 'text' "
+            "OR id IS NULL "
+            "OR length(id) < 32"
+        )
+        removed = int(cur.rowcount or 0)
+        if removed > 0:
+            conn.commit()
+            logger.warning(
+                f"Removed {removed} malformed pipeline_runs row(s) from {db_path}"
+            )
+            write_activity_log(
+                "warning",
+                f"Sanitized pipeline_runs table (removed {removed} malformed row(s))",
+            )
+        conn.close()
+    except Exception as exc:
+        logger.warning(f"Failed to sanitize pipeline_runs table: {exc}")
+
+    return removed
+
+
+def clear_in_progress_pipeline_runs() -> int:
+    """Clear stale in-progress pipeline rows that block new cognify runs."""
+    db_path = _detect_relational_db_path()
+    if not db_path:
+        return 0
+
+    cleared = 0
+    try:
+        conn = sqlite3.connect(str(db_path))
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='pipeline_runs'"
+        )
+        if not cur.fetchone():
+            conn.close()
+            return 0
+
+        cur.execute(
+            "DELETE FROM pipeline_runs "
+            "WHERE status IN ('DATASET_PROCESSING_INITIATED', 'DATASET_PROCESSING_STARTED')"
+        )
+        cleared = int(cur.rowcount or 0)
+        if cleared > 0:
+            conn.commit()
+            logger.warning(f"Cleared {cleared} in-progress pipeline_runs row(s)")
+            write_activity_log(
+                "warning",
+                f"Cleared {cleared} stale in-progress pipeline run marker(s)",
+            )
+        conn.close()
+    except Exception as exc:
+        logger.warning(f"Failed clearing in-progress pipeline rows: {exc}")
+
+    return cleared
+
+
 def collect_current_markdown_state() -> tuple[
-    dict[str, dict[str, int]], dict[str, Path]
+    dict[str, dict[str, int | str]], dict[str, Path]
 ]:
-    signatures: dict[str, dict[str, int]] = {}
+    signatures: dict[str, dict[str, int | str]] = {}
     paths: dict[str, Path] = {}
 
     for note in sorted(VAULT_PATH.rglob("*.md")):
         if _is_stversion_path(note):
             continue
         key = _relative_note_key(note)
-        signatures[key] = _note_signature(note)
+        signatures[key] = _note_signature(note, include_hash=False)
         paths[key] = note
 
     return signatures, paths
@@ -317,6 +614,8 @@ async def check_servers():
 async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = False):
     """Ingest vault with progress tracking (full or incremental)."""
     import cognee
+
+    apply_lenient_summarization_model()
 
     start_time = time.time()
     mode = "incremental" if incremental else "full"
@@ -405,26 +704,138 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
 
     current_signatures, current_paths = collect_current_markdown_state()
     old_manifest = load_manifest()
-    changed_keys = [
-        key for key, sig in current_signatures.items() if old_manifest.get(key) != sig
-    ]
-    deleted_keys = set(old_manifest) - set(current_signatures)
+    failure_cache = load_failure_cache()
+    failure_cache_dirty = False
+    failure_cache_mutations = 0
+    last_failure_cache_flush = time.time()
+
+    def maybe_flush_failure_cache(force: bool = False) -> None:
+        nonlocal failure_cache_dirty, failure_cache_mutations, last_failure_cache_flush
+        if not failure_cache_dirty:
+            return
+
+        now = time.time()
+        should_flush = (
+            force
+            or failure_cache_mutations >= 100
+            or (now - last_failure_cache_flush) >= 5
+        )
+        if not should_flush:
+            return
+
+        save_failure_cache(failure_cache)
+        failure_cache_dirty = False
+        failure_cache_mutations = 0
+        last_failure_cache_flush = now
+
+    def mark_failure_cache_dirty() -> None:
+        nonlocal failure_cache_dirty, failure_cache_mutations
+        failure_cache_dirty = True
+        failure_cache_mutations += 1
+        maybe_flush_failure_cache(force=False)
+
+    # Drop failure entries for files that no longer exist.
+    failure_cache = {
+        key: value for key, value in failure_cache.items() if key in current_signatures
+    }
+    save_failure_cache(failure_cache)
+
+    signature_hash_cache: dict[str, str] = {}
+
+    def ensure_current_hash(key: str) -> str:
+        if key in signature_hash_cache:
+            return signature_hash_cache[key]
+        path = current_paths.get(key)
+        if not path:
+            return ""
+        digest = _note_hash(path)
+        signature_hash_cache[key] = digest
+        current_signatures[key]["sha256"] = digest
+        return digest
+
+    changed_keys: list[str] = []
+    for key, sig in current_signatures.items():
+        previous = old_manifest.get(key)
+        if not previous:
+            changed_keys.append(key)
+            continue
+
+        size_changed = _signature_int(previous, "size") != _signature_int(sig, "size")
+        mtime_changed = _signature_int(previous, "mtime_ns") != _signature_int(
+            sig, "mtime_ns"
+        )
+        previous_hash = _signature_str(previous, "sha256")
+
+        if not size_changed and not mtime_changed:
+            continue
+
+        if not size_changed and previous_hash:
+            current_hash = ensure_current_hash(key)
+            if current_hash == previous_hash:
+                continue
+
+        changed_keys.append(key)
+
+    cached_failure_keys: list[str] = []
+    for key in changed_keys:
+        failure_entry = failure_cache.get(key)
+        if not failure_entry:
+            continue
+        if _signature_str(failure_entry, "sha256"):
+            current_signatures[key]["sha256"] = ensure_current_hash(key)
+        if _is_cached_failure_unchanged(failure_entry, current_signatures[key]):
+            cached_failure_keys.append(key)
+
+    changed_keys = [key for key in changed_keys if key not in set(cached_failure_keys)]
+
     if incremental:
-        updated_manifest = dict(old_manifest)
-        for key in deleted_keys:
-            updated_manifest.pop(key, None)
+        updated_manifest: dict[str, dict[str, int | str]] = {}
+        for key, sig in current_signatures.items():
+            if not _has_content_changed(old_manifest.get(key), sig):
+                merged_sig = dict(sig)
+                prev_hash = _signature_str(old_manifest.get(key) or {}, "sha256")
+                if prev_hash and not _signature_str(merged_sig, "sha256"):
+                    merged_sig["sha256"] = prev_hash
+                updated_manifest[key] = merged_sig
         save_manifest(updated_manifest)
     else:
-        updated_manifest: dict[str, dict[str, int]] = {}
+        updated_manifest: dict[str, dict[str, int | str]] = {}
 
     if incremental:
         notes = [current_paths[key] for key in changed_keys]
         console.print(f"[cyan]Detected {len(notes)} changed markdown file(s).[/cyan]")
+        if cached_failure_keys:
+            console.print(
+                f"[yellow]Skipping {len(cached_failure_keys)} unchanged file(s) with cached previous ingest failures.[/yellow]"
+            )
+            write_activity_log(
+                "warning",
+                f"Skipped {len(cached_failure_keys)} unchanged file(s) due to cached ingest failures",
+            )
         console.print(
-            "[dim]Change criteria: new file, missing manifest entry, or modified size/mtime.[/dim]"
+            "[dim]Change criteria: new file, missing manifest entry, or changed size/hash (mtime tracked for diagnostics).[/dim]"
         )
     else:
         notes = list(current_paths.values())
+        full_mode_cached_failures: list[str] = []
+        for key, sig in current_signatures.items():
+            failure_entry = failure_cache.get(key)
+            if not failure_entry:
+                continue
+            if _signature_str(failure_entry, "sha256"):
+                sig["sha256"] = ensure_current_hash(key)
+            if _is_cached_failure_unchanged(failure_entry, sig):
+                full_mode_cached_failures.append(key)
+        if full_mode_cached_failures:
+            skip_set = set(full_mode_cached_failures)
+            notes = [note for note in notes if _relative_note_key(note) not in skip_set]
+            console.print(
+                f"[yellow]Skipping {len(full_mode_cached_failures)} unchanged file(s) with cached previous ingest failures.[/yellow]"
+            )
+            write_activity_log(
+                "warning",
+                f"Skipped {len(full_mode_cached_failures)} unchanged file(s) due to cached ingest failures",
+            )
 
     if not incremental:
         console.print("\n[yellow]Clearing previous data...[/yellow]")
@@ -435,6 +846,111 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
         except Exception as e:
             logger.warning(f"Prune warning: {e}")
     elif not notes:
+        lancedb_docs = _detect_lancedb_document_count()
+        manifest_docs = len(updated_manifest)
+        needs_rehydrate = (
+            manifest_docs > 0
+            and lancedb_docs is not None
+            and lancedb_docs < manifest_docs
+        )
+
+        if needs_rehydrate:
+            restore_keys = [k for k in current_paths.keys() if k in updated_manifest]
+            console.print(
+                f"[yellow]Detected vector store/document mismatch ({lancedb_docs}/{manifest_docs}). Rehydrating {len(restore_keys)} document(s) before cognify...[/yellow]"
+            )
+
+            if lancedb_docs and lancedb_docs > 0:
+                console.print(
+                    "[yellow]Clearing partial vector state before full rehydrate...[/yellow]"
+                )
+                try:
+                    await cognee.prune.prune_data()
+                    await cognee.prune.prune_system(metadata=True)
+                    write_activity_log(
+                        "warning",
+                        f"Pruned partial vector state ({lancedb_docs} docs) before rehydrate to {manifest_docs} docs",
+                    )
+                except Exception as prune_error:
+                    write_activity_log(
+                        "warning",
+                        f"Could not prune partial vector state before rehydrate: {prune_error}",
+                    )
+
+            restored_count = 0
+            restore_failed = 0
+            with Progress(
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                TaskProgressColumn(),
+                TimeElapsedColumn(),
+                console=console,
+            ) as progress:
+                task = progress.add_task(
+                    "[cyan]Restoring cached docs...", total=len(restore_keys)
+                )
+                for key in restore_keys:
+                    path = current_paths[key]
+                    sig = current_signatures.get(key, {})
+                    digest = _signature_str(sig, "sha256")
+                    payload = _read_payload_cache(digest)
+                    if payload is None:
+                        text, invalid_reason = _load_markdown_text(path)
+                        if text is None:
+                            restore_failed += 1
+                            write_activity_log(
+                                "error",
+                                f"Restore failed for {path.name}: {invalid_reason}",
+                                str(path),
+                            )
+                            progress.advance(task)
+                            continue
+                        payload = f"[SOURCE_FILE] {path}\n\n{text}"
+                        _write_payload_cache(digest, payload)
+
+                    try:
+                        await cognee.add(payload, dataset_name=DATASET_NAME)
+                        restored_count += 1
+                        last_ingested_file = str(path)
+                    except Exception as e:
+                        restore_failed += 1
+                        write_activity_log(
+                            "error", f"Restore failed for {path.name}: {e}", str(path)
+                        )
+
+                    write_ingest_status(
+                        running=True,
+                        stage="rehydrating",
+                        status="Restoring cached documents by hash",
+                        total_files=len(restore_keys),
+                        processed_files=restored_count + restore_failed,
+                        failed_files=restore_failed,
+                        current_file=None,
+                        last_ingested_file=last_ingested_file,
+                        mode=mode,
+                        changed_files=0,
+                        last_changed_file=last_changed_file,
+                    )
+                    progress.advance(task)
+
+            if restored_count == 0:
+                write_ingest_status(
+                    running=False,
+                    stage="failed",
+                    status="Restore failed: no cached documents could be replayed",
+                    total_files=len(restore_keys),
+                    processed_files=restore_failed,
+                    failed_files=restore_failed,
+                    current_file=None,
+                    last_ingested_file=last_ingested_file,
+                    mode=mode,
+                    changed_files=0,
+                    last_changed_file=last_changed_file,
+                )
+                maybe_flush_failure_cache(force=True)
+                return False
+
         console.print(
             "[yellow]No changed markdown files detected. Running incremental cognify to keep graph current...[/yellow]"
         )
@@ -450,8 +966,11 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             mode=mode,
             changed_files=0,
         )
+        write_cognify_status_from_ingest("Running (ingest pipeline)")
         try:
+            clear_in_progress_pipeline_runs()
             await cognee.cognify(datasets=DATASET_NAME, incremental_loading=True)
+            write_cognify_status_from_ingest("Completed")
             write_ingest_status(
                 running=False,
                 stage="completed",
@@ -471,9 +990,11 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             console.print(
                 "[green]No changed markdown files. Cognify refresh complete.[/green]"
             )
+            maybe_flush_failure_cache(force=True)
             return True
         except Exception as e:
             logger.error(f"Incremental cognify failed with no changed files: {e}")
+            write_cognify_status_from_ingest("Failed", error=str(e))
             write_activity_log(
                 "error", f"Incremental cognify failed with no changed files: {e}"
             )
@@ -489,6 +1010,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 mode=mode,
                 changed_files=0,
             )
+            maybe_flush_failure_cache(force=True)
             return False
 
     write_ingest_status(
@@ -507,6 +1029,8 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
         mode=mode,
         changed_files=len(notes) if incremental else 0,
     )
+
+    sanitize_pipeline_runs_table()
 
     console.print(
         "\n[green]Phase 1: Syncing changed notes...[/green]"
@@ -530,6 +1054,11 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
 
         for note in notes:
             note_key = _relative_note_key(note)
+            note_signature = current_signatures.get(note_key, {})
+            note_hash = _signature_str(note_signature, "sha256")
+            if not note_hash:
+                note_hash = ensure_current_hash(note_key)
+                note_signature["sha256"] = note_hash
             write_ingest_status(
                 running=True,
                 stage="ingesting",
@@ -546,38 +1075,39 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             write_activity_log(
                 "ingest_file", f"Processing file: {note.name}", str(note)
             )
-            note_text, invalid_reason = _load_markdown_text(note)
-            if note_text is None:
-                skipped_count += 1
-                message = (
-                    f"Skipping {note.name}: invalid markdown content ({invalid_reason})"
-                )
-                logger.error(message)
-                write_activity_log("error", message, str(note))
-                write_ingest_status(
-                    running=True,
-                    stage="ingesting",
-                    status=(
-                        "Syncing changed markdown files"
-                        if incremental
-                        else "Adding notes to Cognee"
-                    ),
-                    total_files=len(notes),
-                    processed_files=added_count + failed_count + skipped_count,
-                    failed_files=failed_count,
-                    skipped_files=skipped_count,
-                    current_file=None,
-                    last_ingested_file=last_ingested_file,
-                    mode=mode,
-                    changed_files=len(notes) if incremental else 0,
-                    last_changed_file=last_changed_file,
-                )
-                progress.advance(task)
-                continue
+            ingested_text = _read_payload_cache(note_hash)
+
+            if ingested_text is None:
+                note_text, invalid_reason = _load_markdown_text(note)
+                if note_text is None:
+                    skipped_count += 1
+                    message = f"Skipping {note.name}: invalid markdown content ({invalid_reason})"
+                    logger.error(message)
+                    write_activity_log("error", message, str(note))
+                    write_ingest_status(
+                        running=True,
+                        stage="ingesting",
+                        status=(
+                            "Syncing changed markdown files"
+                            if incremental
+                            else "Adding notes to Cognee"
+                        ),
+                        total_files=len(notes),
+                        processed_files=added_count + failed_count + skipped_count,
+                        failed_files=failed_count,
+                        skipped_files=skipped_count,
+                        current_file=None,
+                        last_ingested_file=last_ingested_file,
+                        mode=mode,
+                        changed_files=len(notes) if incremental else 0,
+                        last_changed_file=last_changed_file,
+                    )
+                    progress.advance(task)
+                    continue
+                ingested_text = f"[SOURCE_FILE] {note}\n\n{note_text}"
 
             try:
                 # Ingest markdown as raw text to avoid binary loader misclassification by signature.
-                ingested_text = f"[SOURCE_FILE] {note}\n\n{note_text}"
                 await cognee.add(ingested_text, dataset_name=DATASET_NAME)
                 added_count += 1
                 last_ingested_file = str(note)
@@ -585,12 +1115,76 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 if note_key in current_signatures:
                     updated_manifest[note_key] = current_signatures[note_key]
                     save_manifest(updated_manifest)
+                if note_key in failure_cache:
+                    failure_cache.pop(note_key, None)
+                    mark_failure_cache_dirty()
+                _write_payload_cache(note_hash, ingested_text)
                 logger.info(f"Added: {note.name}")
                 write_activity_log(
                     "ingest_file", f"Successfully ingested: {note.name}", str(note)
                 )
             except Exception as e:
+                if "'float' object has no attribute 'replace'" in str(e):
+                    removed_rows = sanitize_pipeline_runs_table()
+                    if removed_rows > 0:
+                        try:
+                            await cognee.add(ingested_text, dataset_name=DATASET_NAME)
+                            added_count += 1
+                            last_ingested_file = str(note)
+                            last_changed_file = str(note)
+                            if note_key in current_signatures:
+                                updated_manifest[note_key] = current_signatures[
+                                    note_key
+                                ]
+                                save_manifest(updated_manifest)
+                            if note_key in failure_cache:
+                                failure_cache.pop(note_key, None)
+                                mark_failure_cache_dirty()
+                            _write_payload_cache(note_hash, ingested_text)
+                            logger.info(
+                                f"Recovered ingest for {note.name} after pipeline_runs sanitize"
+                            )
+                            write_activity_log(
+                                "ingest_file",
+                                f"Recovered ingest after metadata sanitize: {note.name}",
+                                str(note),
+                            )
+                            write_ingest_status(
+                                running=True,
+                                stage="ingesting",
+                                status=(
+                                    "Syncing changed markdown files"
+                                    if incremental
+                                    else "Adding notes to Cognee"
+                                ),
+                                total_files=len(notes),
+                                processed_files=added_count
+                                + failed_count
+                                + skipped_count,
+                                failed_files=failed_count,
+                                skipped_files=skipped_count,
+                                current_file=None,
+                                last_ingested_file=last_ingested_file,
+                                mode=mode,
+                                changed_files=len(notes) if incremental else 0,
+                                last_changed_file=last_changed_file,
+                            )
+                            progress.advance(task)
+                            continue
+                        except Exception as retry_error:
+                            e = retry_error
+
                 failed_count += 1
+                failure_cache[note_key] = {
+                    **current_signatures.get(note_key, {}),
+                    "last_error": str(e),
+                    "failed_at": datetime.now().isoformat(),
+                    "fail_count": int(
+                        failure_cache.get(note_key, {}).get("fail_count", 0)
+                    )
+                    + 1,
+                }
+                mark_failure_cache_dirty()
                 logger.error(f"Failed to add {note.name}: {e}")
                 write_activity_log(
                     "error", f"Failed to ingest {note.name}: {e}", str(note)
@@ -617,6 +1211,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             progress.advance(task)
 
     save_manifest(updated_manifest)
+    maybe_flush_failure_cache(force=True)
 
     console.print(
         f"  [green]Added: {added_count}[/green] | [yellow]Skipped: {skipped_count}[/yellow] | [red]Failed: {failed_count}[/red]"
@@ -641,6 +1236,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             )
             console.print(f"[yellow]{warning_status}[/yellow]")
             write_activity_log("ingest_complete", warning_status)
+            maybe_flush_failure_cache(force=True)
             return True
 
         write_ingest_status(
@@ -661,6 +1257,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
             "[red]No documents were ingested successfully. Marking run as failed.[/red]"
         )
         logger.error("Ingest completed with zero successful documents")
+        maybe_flush_failure_cache(force=True)
         return False
 
     console.print("\n[green]Phase 2: Building knowledge graph...[/green]")
@@ -686,6 +1283,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
         changed_files=len(notes) if incremental else 0,
         last_changed_file=last_changed_file,
     )
+    write_cognify_status_from_ingest("Running (ingest pipeline)")
 
     # Ensure Kuzu lock is removed before cognify
     from database_manager import force_remove_kuzu_lock
@@ -701,6 +1299,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
     ):
         try:
             try:
+                clear_in_progress_pipeline_runs()
                 await cognee.cognify(
                     datasets=DATASET_NAME,
                     incremental_loading=incremental,
@@ -709,12 +1308,14 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 await cognee.cognify(datasets=DATASET_NAME)
 
             cognify_time = time.time() - cognify_start
+            write_cognify_status_from_ingest("Completed")
             logger.info(f"Knowledge graph built in {cognify_time:.1f}s")
             console.print(
                 f"  [green]✓ Knowledge graph built in {cognify_time:.1f}s[/green]"
             )
         except Exception as e:
             logger.error(f"Cognify failed: {e}")
+            write_cognify_status_from_ingest("Failed", error=str(e))
             write_activity_log("error", f"Cognify failed: {e}")
             write_ingest_status(
                 running=False,
@@ -731,6 +1332,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
                 last_changed_file=last_changed_file,
             )
             console.print(f"  [red]✗ Error: {e}[/red]")
+            maybe_flush_failure_cache(force=True)
             return False
 
     elapsed = time.time() - start_time
@@ -771,6 +1373,7 @@ async def ingest_with_progress(incremental: bool = False, auto_confirm: bool = F
         last_changed_file=last_changed_file,
     )
 
+    maybe_flush_failure_cache(force=True)
     return True
 
 

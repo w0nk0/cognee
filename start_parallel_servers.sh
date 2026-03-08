@@ -27,6 +27,8 @@ echo "Starting LLM server 1 on port 8080 (16k context)..."
     --port 8080 \
     --host 127.0.0.1 \
     -c 16384 \
+    --ubatch-size 2048 \
+    --batch-size 12288 \
     -ngl 99 \
     -np 1 \
     --jinja \
@@ -41,6 +43,8 @@ echo "Starting LLM server 2 on port 8082 (16k context)..."
     --port 8082 \
     --host 127.0.0.1 \
     -c 16384 \
+    --ubatch-size 2048 \
+    --batch-size 12288 \
     -ngl 99 \
     -np 1 \
     --jinja \

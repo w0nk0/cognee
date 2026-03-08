@@ -17,6 +17,8 @@ echo "Starting LLM server (Qwen3-14B) on port 8080..."
   --port 8080 \
   --host 127.0.0.1 \
   -c 16384 \
+  --ubatch-size 2048 \
+  --batch-size 12288 \
   -ngl 99 \
   -np 1 \
   --jinja \
