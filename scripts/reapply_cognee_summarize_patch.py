@@ -12,13 +12,13 @@ import sys
 from pathlib import Path
 
 
-PATCH_IMPORT = "import logging\n"
+PATCH_IMPORT = "from dataclasses import dataclass\nfrom cognee.shared.logging_utils import get_logger\n"
 PATCH_HELPERS = (
-    "\n\nlogger = logging.getLogger(__name__)\n\n"
-    "\nclass _FallbackSummary:\n"
-    '    def __init__(self, summary: str = "", description: str = ""):\n'
-    "        self.summary = summary\n"
-    "        self.description = description\n"
+    "\n\nlogger = get_logger(__name__)\n\n"
+    "@dataclass\n"
+    "class _FallbackSummary:\n"
+    '    """Fallback container for generated summaries."""\n\n'
+    '    summary: str = ""\n'
 )
 
 OLD_GATHER_BLOCK = (
@@ -56,8 +56,12 @@ def patch_file(target: Path) -> str:
     if "return_exceptions=True" in text and "_FallbackSummary" in text:
         return "already-patched"
 
-    if "import logging\n" not in text:
+    if "from cognee.shared.logging_utils import get_logger\n" not in text:
         text = text.replace("import asyncio\n", f"import asyncio\n{PATCH_IMPORT}")
+
+    text = text.replace(
+        "logger = logging.getLogger(__name__)", "logger = get_logger(__name__)"
+    )
 
     if "_FallbackSummary" not in text:
         anchor = "from cognee.tasks.summarization.models import TextSummary\n"
